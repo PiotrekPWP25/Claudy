@@ -8,7 +8,7 @@ export type PetData = {
 }
 
 /** What Claude is doing right now, drawn as the crab's animation. */
-export type Activity = 'idle' | 'thinking' | 'coding' | 'painting'
+export type Activity = 'idle' | 'thinking' | 'coding' | 'painting' | 'planning'
 
 /** The live 5-hour window, as the last response reported it. */
 export type LimitWindow = { percent: number; resetsAt?: string } | null

@@ -107,13 +107,33 @@ export function clean(value: unknown): PetData {
 
 // ---- activity -----------------------------------------------------------
 
-const PAINT_TOOL = /(image|picsart_generate|generate_design|illustration|vector|paint|draw|shader|remove_bg|change_bg|enhance|canva)/i
+/** Tools that make pictures, slides or mockups (built-in, Picsart, Figma, Canva, widgets, artifacts). */
+const PAINT_TOOL =
+  /(^Artifact$|image|picsart_generate|illustration|vector|paint|draw|shader|remove[-_]bg|change[-_]bg|enhance|canva|figma|figjam|diagram|show_widget|(generate|create|edit|copy|resize|merge|autofill)[-_]design|brand[-_]template|slides?|deck|presentation|mockup|scene_|comic_)/i
+/** Skills that make slides, mockups or graphics. */
+const PAINT_SKILL = /(pptx|prezka|slides?|deck|presentation|mockup|design|grafik|canva|figma|ui-ux|anti-ai-slop|component-reference)/i
 const CODE_TOOL = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell'])
-const PICTURE_FILE = /\.(png|jpe?g|gif|webp|svg)$/i
+/** Tools that make or change a plan or a task list. */
+const PLAN_TOOL = /(update_plan|TodoWrite|Plan[Mm]ode|^Task(Create|Update)$|schedule|sprint|roadmap)/
+/** Skills that plan, brainstorm or write a spec. */
+const PLAN_SKILL = /(plan|brainstorm|spec|roadmap|storyline|sprint|council)/i
+/** Pictures, decks and design files, or a file named like a mockup or a deck. */
+const PICTURE_FILE = /(\.(png|jpe?g|gif|webp|svg|pptx|potx|key|odp|fig|sketch)$|(mockup|wireframe|slides?|deck|prezentacj|prezka|presentation)[^/\\]*$)/i
 
-/** What the crab does while `tool` runs; `path` is the file a Write or Edit touches. */
-export function activityFor(tool: string, path?: string): Activity {
-  if (PAINT_TOOL.test(tool) || (path !== undefined && PICTURE_FILE.test(path))) {
+/**
+ * What the crab does while `tool` runs. `hint` is the file a Write or Edit touches,
+ * or the skill a Skill call loads.
+ */
+export function activityFor(tool: string, hint?: string): Activity {
+  if (PLAN_TOOL.test(tool) || (tool === 'Skill' && hint !== undefined && PLAN_SKILL.test(hint))) {
+    return 'planning'
+  }
+
+  if (PAINT_TOOL.test(tool)) {
+    return 'painting'
+  }
+
+  if (hint !== undefined && (tool === 'Skill' ? PAINT_SKILL.test(hint) : PICTURE_FILE.test(hint))) {
     return 'painting'
   }
 
@@ -125,6 +145,7 @@ export const ACTIVITY_TEXT: Record<Activity, string> = {
   thinking: '🤔 Myśli…',
   coding: '💻 Pisze kod…',
   painting: '🎨 Maluje…',
+  planning: '📋 Planuje…',
 }
 
 // ---- drawing ------------------------------------------------------------
@@ -134,10 +155,11 @@ function crabParts(skin: Skin, mood: Mood, isLocked: boolean, activity: Activity
   const shade = isLocked ? '#161d16' : skin.shade
   const eye = isLocked ? '#161d16' : '#ffffff'
   // Sad claws hang low; the others are raised. At work they reach forward.
-  const clawY = activity === 'coding' || activity === 'painting' ? 2 : mood === 'sad' ? 3 : 1
-  const pupilY = activity === 'thinking' ? 3 : mood === 'hungry' ? 5 : 4
-  // Looking at the laptop or the easel, on the right.
-  const pupilX = activity === 'coding' || activity === 'painting' ? 0.4 : 0
+  const atWork = activity === 'coding' || activity === 'painting' || activity === 'planning'
+  const clawY = atWork ? 2 : mood === 'sad' ? 3 : 1
+  const pupilY = activity === 'thinking' || activity === 'planning' ? 3 : mood === 'hungry' ? 5 : 4
+  // Looking at the laptop, the easel or the whiteboard, on the right.
+  const pupilX = atWork ? 0.4 : 0
   const rotors =
     skin.extra === 'rotors' && !isLocked
       ? `<g class="rotor"><rect x="-1" y="-1" width="4" height="0.6" fill="#d4dcd4"/></g>
@@ -209,9 +231,33 @@ const EASEL = `
     <rect x="13.2" y="0.2" width="0.8" height="0.6" fill="#f59e0b" transform="rotate(-25 13.2 0.5)"/>
   </g>`
 
+/** A whiteboard with a checklist the marker writes line by line, ticking each box. */
+const WHITEBOARD = `
+  <g class="board">
+    <rect x="13.3" y="4.6" width="0.45" height="4.5" fill="#64748b"/>
+    <rect x="18.7" y="4.6" width="0.45" height="4.5" fill="#64748b"/>
+    <rect x="12.4" y="-4.2" width="7.6" height="9" rx="0.3" fill="#f8fafc" stroke="#94a3b8" stroke-width="0.4"/>
+    <rect x="12.6" y="4.8" width="7.2" height="0.4" fill="#94a3b8"/>
+    <g fill="none" stroke-width="0.35" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="13.2" y="-3.3" width="1" height="1" stroke="#334155"/>
+      <path class="ink i1" d="M14.8 -2.8 H18.8" stroke="#1d4ed8" pathLength="10"/>
+      <path class="ink t1" d="M13.35 -2.85 L13.7 -2.45 L14.4 -3.5" stroke="#16a34a" pathLength="10"/>
+      <rect x="13.2" y="-1.1" width="1" height="1" stroke="#334155"/>
+      <path class="ink i2" d="M14.8 -0.6 H18" stroke="#1d4ed8" pathLength="10"/>
+      <path class="ink t2" d="M13.35 -0.65 L13.7 -0.25 L14.4 -1.3" stroke="#16a34a" pathLength="10"/>
+      <rect x="13.2" y="1.1" width="1" height="1" stroke="#334155"/>
+      <path class="ink i3" d="M14.8 1.6 H18.4" stroke="#1d4ed8" pathLength="10"/>
+      <path class="ink i4" d="M13.3 3.6 Q15 2.9 16.4 3.6 T19.2 3.4" stroke="#dc2626" pathLength="10"/>
+    </g>
+  </g>
+  <g class="marker">
+    <rect x="11.2" y="0.6" width="2.6" height="0.55" rx="0.2" fill="#1d4ed8" transform="rotate(-35 11.2 0.9)"/>
+    <rect x="13.3" y="-0.95" width="0.6" height="0.45" fill="#0f172a" transform="rotate(-35 13.3 -0.7)"/>
+  </g>`
+
 /** Props the crab wears (drawn inside it) and props beside it. */
-const WORN: Record<Activity, string> = { idle: '', thinking: GLASSES, coding: '', painting: BERET }
-const STAGE: Record<Activity, string> = { idle: '', thinking: BUBBLE, coding: LAPTOP, painting: EASEL }
+const WORN: Record<Activity, string> = { idle: '', thinking: GLASSES, coding: '', painting: BERET, planning: '' }
+const STAGE: Record<Activity, string> = { idle: '', thinking: BUBBLE, coding: LAPTOP, painting: EASEL, planning: WHITEBOARD }
 
 const MOTION: Record<Mood, string> = {
   happy: `
@@ -242,6 +288,12 @@ const ACTIVITY_MOTION: Record<Exclude<Activity, 'idle'>, string> = {
   .stroke { stroke-dasharray: 10; stroke-dashoffset: 10; animation: draw 3.6s ease-in-out infinite; }
   .s2 { animation-delay: 1.2s; } .s3 { animation-delay: 2.4s; }
   .beret { transform-box: fill-box; transform-origin: 50% 100%; animation: tilt 1.8s ease-in-out infinite; }`,
+  planning: `
+  .marker, .claw-r { transform-box: view-box; transform-origin: 11px 3px; animation: scribble 0.5s ease-in-out infinite; }
+  .ink { stroke-dasharray: 10; stroke-dashoffset: 10; animation: write 6s linear infinite; }
+  .t1 { animation-delay: 0.9s; } .i2 { animation-delay: 1.6s; } .t2 { animation-delay: 2.5s; }
+  .i3 { animation-delay: 3.2s; } .i4 { animation-delay: 4s; }
+  .crab { animation: bob 2s ease-in-out infinite; }`,
 }
 
 /**
@@ -278,6 +330,8 @@ ${glow}
   @keyframes type { 0% { transform: scaleX(0); } 70%, 100% { transform: scaleX(1); } }
   @keyframes dab { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-14deg); } }
   @keyframes draw { 0% { stroke-dashoffset: 10; } 40%, 85% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 10; } }
+  @keyframes scribble { 0%, 100% { transform: rotate(0deg) translate(0, 0); } 50% { transform: rotate(-8deg) translate(0.3px, -0.2px); } }
+  @keyframes write { 0% { stroke-dashoffset: 10; } 12%, 90% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 10; } }
   @keyframes tilt { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
   ${motion}
 </style>

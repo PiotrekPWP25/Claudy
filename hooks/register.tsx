@@ -91,6 +91,36 @@ async function measure($: EngineInterface, limits: readonly SessionRateLimit[]):
 // A failed write only costs the animation; it never holds up a tool or a turn.
 const setActivity = ($: EngineInterface, value: Activity) => update($, activity, () => value).catch(() => undefined)
 
+// Coding, painting and planning stay on screen at least this long, so a quick save still shows.
+const HOLD_MS = 2500
+// Each change of activity bumps `seq`; a delayed change applies only if nothing came after it.
+let seq = 0
+let holdUntil = 0
+
+async function show($: EngineInterface, value: Activity): Promise<void> {
+  seq += 1
+  await setActivity($, value)
+  holdUntil = value === 'thinking' || value === 'idle' ? 0 : (await $.clock.now()) + HOLD_MS
+}
+
+/** Switches to `value` once the current pose has been held long enough; never waits the caller. */
+function settle($: EngineInterface, value: Activity): void {
+  seq += 1
+  const mine = seq
+
+  void (async () => {
+    const wait = holdUntil - (await $.clock.now())
+
+    if (wait > 0) {
+      await $.clock.sleep(wait)
+    }
+
+    if (seq === mine) {
+      await setActivity($, value)
+    }
+  })().catch(() => undefined)
+}
+
 // Starts small, as a widget; the person can expand it to the full pane.
 const openPane = ($: EngineInterface) => $.ui.open({ id: PANE, title: 'Claude Pet', placement: 'widget' })
 
@@ -137,26 +167,33 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      await setActivity($, 'thinking')
+      await show($, 'thinking')
     }
 
     return next(e)
   })
 
   on('tool.call', async ($, e, next) => {
-    const path = 'file_path' in e && typeof e.file_path === 'string' ? e.file_path : undefined
-    const doing = activityFor(e.tool, path)
-    await setActivity($, doing)
+    const hint =
+      'file_path' in e && typeof e.file_path === 'string'
+        ? e.file_path
+        : 'skill' in e && typeof e.skill === 'string'
+          ? e.skill
+          : undefined
+    const doing = activityFor(e.tool, hint)
+
+    // A reading tool does not cut a held painting or coding pose short.
+    if (doing === 'thinking') {
+      settle($, 'thinking')
+    } else {
+      await show($, doing)
+    }
 
     try {
       return await next(e)
     } finally {
       // Back to thinking until the next tool or the end of the turn.
-      const now = await read($, activity).catch(() => undefined)
-
-      if (now === doing) {
-        await setActivity($, 'thinking')
-      }
+      settle($, 'thinking')
     }
   })
 
@@ -164,7 +201,7 @@ export const register: Register = on => {
     const result = await next(e)
 
     if (e.agentId === undefined) {
-      await setActivity($, 'idle')
+      settle($, 'idle')
     }
 
     return result

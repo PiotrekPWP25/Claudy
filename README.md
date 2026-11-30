@@ -10,7 +10,10 @@ Mod do aplikacji Claude (Code tab): zielony krab obok czatu, który rośnie raze
   |---|---|
   | myśli (początek tury, czytanie, szukanie) | okulary + dymek z mrugającymi kropkami 🤔 |
   | pisze kod (Edit, Write, Bash, PowerShell…) | stuka w laptopa, kod sam się pisze 💻 |
-  | generuje grafikę (narzędzia image/Picsart/Figma/Canva, zapis .png/.svg) | beret, sztaluga i pędzel 🎨 |
+  | generuje grafikę, prezentację albo mockup (Picsart, Figma, Canva, Artifact, widgety, skill pptx, zapis .png/.svg/.pptx albo pliku `mockup*`/`slides*`) | beret, sztaluga i pędzel 🎨 |
+  | planuje (lista zadań, tryb planowania, skille plan/spec/brainstorm) | pisze markerem checklistę na whiteboardzie 📋 |
+
+  Kodowanie, malowanie i planowanie zostają na ekranie co najmniej 2,5 s, nawet gdy narzędzie skończy szybciej.
 - Skórki odblokowywane serią:
   | Skórka | Seria |
   |---|---|
