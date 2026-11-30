@@ -25,3 +25,12 @@ types/index.d.ts             typ danych PetData
 ## Instalacja
 
 Skopiuj folder do `~/.claude/mods/crab-pet` i otwórz kraba komendą `/pet`.
+
+## Synchronizacja
+
+```powershell
+.\sync.ps1                                 # mod -> repo, pokazuje zmiany
+.\sync.ps1 -Push -Message "opis zmiany"    # mod -> repo + commit + push
+.\sync.ps1 -Install                        # repo -> ~/.claude/mods/crab-pet
+```
+
