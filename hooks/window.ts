@@ -16,7 +16,7 @@ const HEIGHT = 380
 /** The page; it polls `state.js` and closes itself when the state says so. */
 export function windowHtml(): string {
   return `<!doctype html>
-<html lang="pl"><head><meta charset="utf-8"><title>Claude Pet</title>
+<html lang="pl"><head><meta charset="utf-8"><title>Claudy</title>
 <style>
   html,body{margin:0;height:100%;background:#111611;color:#d9e5d9;font:13px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
   main{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;box-sizing:border-box;text-align:center}
@@ -40,7 +40,7 @@ export function windowHtml(): string {
       document.getElementById('crab').innerHTML = st.svg;
       document.getElementById('title').textContent = st.title;
       document.getElementById('text').textContent = st.text;
-      document.title = 'Claude Pet · ' + st.title.replace(/^🦀\\s*/, '');
+      document.title = 'Claudy · ' + st.title.replace(/^🦀\\s*/, '');
     };
     s.onerror = function () { s.remove(); misses += 1; };
     document.head.appendChild(s);

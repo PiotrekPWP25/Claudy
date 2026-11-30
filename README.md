@@ -1,6 +1,6 @@
-# crab-pet 🦀
+# Claudy 🦀
 
-Mod do aplikacji Claude (Code tab): zielony krab obok czatu, który rośnie razem z Twoją codzienną serią.
+**Claudy** to zielony krab obok czatu w Claude Code (aplikacja i `claude` w terminalu), który rośnie razem z Twoją codzienną serią i ściga się ze znajomymi na tokeny.
 
 - **Seria limitów:** dzień liczy się do serii, gdy zużyjesz co najmniej **80% limitu 5h** (okno `five_hour` z `rateLimits` silnika, strefa Europe/Warsaw). Działa tylko na subskrypcji.
 - Panel pokazuje limit 5h na żywo (z godziną resetu), dzisiejszy rekord i kalendarz 30 dni.
@@ -58,11 +58,11 @@ Krab liczy spalone tokeny każdej tury (**input + output**, też subagentów; ca
 i porównuje je ze znajomymi razem z serią limitów 5h: zakładki **Dziś** i **7 dni**.
 
 **Serwer** (`server/`, hostuje jedna osoba z grupy):
-- `node server/server.mjs` (Node 22.13+) albo `docker compose up -d` w `server/`. Port `PORT` (8787), baza `CRAB_DB` (`crab.db`).
-- **Baza tworzy się sama** przy pierwszym starcie (plik SQLite `crab.db` w folderze, z którego odpalasz; w Dockerze w wolumenie `/data`).
-  Żeby założyć ją wcześniej bez startu serwera: `node server.mjs --init` (albo `CRAB_DB=/sciezka/crab.db node server.mjs --init`).
-  Schemat tabeli jest też w `server/schema.sql` (np. `sqlite3 crab.db < schema.sql`). Pliku bazy nie ma w repo — to dane, nie kod.
-- Opcjonalnie `CRAB_TOKEN=…`: wtedy serwer wymaga tokenu, a zaproszenie ma postać `https://serwer#grupa#token`.
+- `node server/server.mjs` (Node 22.13+) albo `docker compose up -d` w `server/`. Port `PORT` (8787), baza `CLAUDY_DB` (`claudy.db`).
+- **Baza tworzy się sama** przy pierwszym starcie (plik SQLite `claudy.db` w folderze, z którego odpalasz; w Dockerze w wolumenie `/data`).
+  Żeby założyć ją wcześniej bez startu serwera: `node server.mjs --init` (albo `CLAUDY_DB=/sciezka/claudy.db node server.mjs --init`).
+  Schemat tabeli jest też w `server/schema.sql` (np. `sqlite3 claudy.db < schema.sql`). Pliku bazy nie ma w repo — to dane, nie kod.
+- Opcjonalnie `CLAUDY_TOKEN=…`: wtedy serwer wymaga tokenu, a zaproszenie ma postać `https://serwer#grupa#token`.
 - Wystaw go przez HTTPS za reverse proxy (np. Caddy: `ranking.example.com { reverse_proxy localhost:8787 }`).
   Może siedzieć pod podścieżką (`https://example.com/crab`), byle proxy przekazywało `/score`, `/board`, `/health`.
 - API: `POST /score`, `GET /board?group=&today=`, `GET /health`.
@@ -84,16 +84,17 @@ Dwa komputery jednej osoby to dwa wiersze (różne id). Zwykły `http://` dział
 Mac / Linux:
 
 ```bash
-git clone https://github.com/PiotrekPWP25/PetCRAB.git ~/.claude/mods/crab-pet
+git clone https://github.com/PiotrekPWP25/Claudy.git ~/.claude/mods/crab-pet
 ```
 
 Windows (PowerShell):
 
 ```powershell
-git clone https://github.com/PiotrekPWP25/PetCRAB.git "$HOME\.claude\mods\crab-pet"
+git clone https://github.com/PiotrekPWP25/Claudy.git "$HOME\.claude\mods\crab-pet"
 ```
 
 Potem uruchom Claude Code od nowa (aplikację albo `claude` w terminalu) i wpisz `/pet`.
+Folder moda nazywa się `crab-pet` (to wewnętrzna nazwa, pod którą Claude Code trzyma serię i rekord) — nie zmieniaj go.
 Aktualizacja: `git -C ~/.claude/mods/crab-pet pull` i restart sesji.
 
 Bez gita: pobierz ZIP z GitHuba i rozpakuj tak, żeby `~/.claude/mods/crab-pet/.claude-plugin/plugin.json` istniał.

@@ -1,14 +1,14 @@
 services:
-  crab-ranking:
+  claudy-ranking:
     build: .
     restart: unless-stopped
     ports:
       - "8787:8787"
     environment:
       # Opcjonalnie: wymagaj tokenu (zaproszenie: https://host#grupa#token)
-      CRAB_TOKEN: ${CRAB_TOKEN:-}
+      CLAUDY_TOKEN: ${CLAUDY_TOKEN:-}
     volumes:
-      - crab-data:/data
+      - claudy-data:/data
 
 volumes:
-  crab-data:
+  claudy-data:

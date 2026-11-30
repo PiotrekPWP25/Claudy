@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Synchronizuje moda crab-pet między ~/.claude/mods/crab-pet a tym repo.
+  Synchronizuje moda Claudy (folder crab-pet) między ~/.claude/mods/crab-pet a tym repo.
 
 .EXAMPLE
   .\sync.ps1                        # mod -> repo, pokaż zmiany
@@ -9,7 +9,7 @@
 #>
 param(
   [switch]$Push,
-  [string]$Message = "Aktualizacja crab-pet",
+  [string]$Message = "Aktualizacja Claudy",
   [switch]$Install
 )
 

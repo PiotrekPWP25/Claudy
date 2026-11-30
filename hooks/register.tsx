@@ -406,7 +406,7 @@ async function openWindow($: EngineInterface, state: WindowState): Promise<strin
   const root = await Promise.resolve()
     .then(() => $.plugin.root)
     .catch(() => '')
-  const data = env.CLAUDE_PLUGIN_DATA || (root ? `${root}/../crab-pet-data` : '')
+  const data = env.CLAUDE_PLUGIN_DATA || (root ? `${root}/../claudy-data` : '')
 
   if (data === '') {
     return 'Nie mam folderu na pliki okna, więc go nie otworzę.'
@@ -558,7 +558,7 @@ function animate($: EngineInterface): void {
 }
 
 // Starts small, as a widget; the person can expand it to the full pane.
-const openPane = ($: EngineInterface) => $.ui.open({ id: PANE, title: 'Claude Pet', placement: 'widget' })
+const openPane = ($: EngineInterface) => $.ui.open({ id: PANE, title: 'Claudy', placement: 'widget' })
 
 function resetTime(resetsAt: string | undefined): string {
   if (resetsAt === undefined) {
@@ -578,9 +578,9 @@ export const register: Register = on => {
     await update($, pet, () => EMPTY)
     await save($, await load($))
     await setActivity($, 'idle')
-    await $.command.register({ name: 'pet', description: 'Otwórz panel Claude Pet (/pet okno: okienko na pulpicie · /pet zamknij)' })
-    await $.command.register({ name: 'pet-test', description: 'Claude Pet: włącz/wyłącz tryb testowy (wszystkie skiny odblokowane)' })
-    await $.command.register({ name: 'pet-znajomi', description: 'Claude Pet: ranking znajomych (dolacz <url>#<grupa> <nick> · zaproszenie · odswiez · wyjdz)' })
+    await $.command.register({ name: 'pet', description: 'Otwórz panel Claudy (/pet okno: okienko na pulpicie · /pet zamknij)' })
+    await $.command.register({ name: 'pet-test', description: 'Claudy: włącz/wyłącz tryb testowy (wszystkie skiny odblokowane)' })
+    await $.command.register({ name: 'pet-znajomi', description: 'Claudy: ranking znajomych (dolacz <url>#<grupa> <nick> · zaproszenie · odswiez · wyjdz)' })
     const me = await loadFriends($)
     await update($, friends, () => me)
     void openPane($)
@@ -602,7 +602,7 @@ export const register: Register = on => {
 
     await openPane($)
 
-    return { text: 'Claude Pet otwarty. /pet okno: krab w okienku na pulpicie.' }
+    return { text: 'Claudy otwarty. /pet okno: krab w okienku na pulpicie.' }
   })
 
   on('command.run', { command: 'pet-test' }, async $ => {
@@ -751,7 +751,7 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column">
           <Raster key={CRAB_KEY} columns={COLUMNS} rows={ROWS} cells={crabCells(skin, feeling, doing, frame)} />
-          <Text bold>🦀 Claude Pet ({skin.name}) {ACTIVITY_TEXT[doing]}</Text>
+          <Text bold>🦀 Claudy ({skin.name}) {ACTIVITY_TEXT[doing]}</Text>
           <Text>🔥 Seria limitów: {days} dni (rekord {data.best})</Text>
           <Text dimColor>Limit 5h teraz: {nowText}. Dziś max {todayMax}/{LIMIT_GOAL}%. {MOOD_TEXT[feeling]}</Text>
           <Text dimColor>🪙 {tokensText}</Text>

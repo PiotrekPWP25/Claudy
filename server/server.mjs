@@ -1,10 +1,10 @@
-// crab-pet: serwer rankingu znajomych. Node 22.13+ (wbudowane node:http i node:sqlite), zero zależności.
+// Claudy: serwer rankingu znajomych. Node 22.13+ (wbudowane node:http i node:sqlite), zero zależności.
 //
 //   POST /score  { group, id, nick, today, days: { "YYYY-MM-DD": tokeny }, streak, best }
 //   GET  /board?group=X&today=YYYY-MM-DD  →  { today: [...], week: [...] }  (wiersz: { id, nick, tokens, streak, best })
 //   GET  /health →  { ok: true }
 //
-// Zmienne: PORT (8787), CRAB_DB (./crab.db, ":memory:" w testach), CRAB_TOKEN (opcjonalny: wymagany Bearer).
+// Zmienne: PORT (8787), CLAUDY_DB (./claudy.db, ":memory:" w testach), CLAUDY_TOKEN (opcjonalny: wymagany Bearer).
 
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
@@ -217,11 +217,11 @@ export function makeServer({ db, token }) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href && process.argv.includes('--init')) {
   // `node server.mjs --init`: only create the database file and its table, then exit.
-  const file = process.env.CRAB_DB ?? 'crab.db'
+  const file = process.env.CLAUDY_DB ?? 'claudy.db'
   openDb(file).close()
   console.log(`🦀 baza gotowa: ${file}`)
 } else if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const port = Number(process.env.PORT ?? 8787)
-  const server = makeServer({ db: openDb(process.env.CRAB_DB ?? 'crab.db'), token: process.env.CRAB_TOKEN || undefined })
-  server.listen(port, () => console.log(`🦀 crab-pet ranking na :${port}${process.env.CRAB_TOKEN ? ' (z tokenem)' : ''}`))
+  const server = makeServer({ db: openDb(process.env.CLAUDY_DB ?? 'claudy.db'), token: process.env.CLAUDY_TOKEN || undefined })
+  server.listen(port, () => console.log(`🦀 Claudy ranking na :${port}${process.env.CLAUDY_TOKEN ? ' (z tokenem)' : ''}`))
 }

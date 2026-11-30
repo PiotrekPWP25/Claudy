@@ -196,7 +196,7 @@ const desktopPane = {
   component: 'Pane',
   requestId: 'crab-pet',
   surface: 'desktop',
-  props: { title: 'Claude Pet', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+  props: { title: 'Claudy', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
 } as const
 
 test('the pane shows the limit streak and the live 5-hour window', async ($, on) => {
@@ -305,7 +305,7 @@ test('the desktop window opens with the right command on each system', async () 
 
   expect(fileUrl(win)).toBe('file:///C:/Users/Ola/data/window/crab.html')
   expect(fileUrl('/home/ola/my data/crab.html')).toBe('file:///home/ola/my%20data/crab.html')
-  expect(fileUrl(String.raw`C:\mods\crab-pet/../crab-pet-data/window/crab.html`)).toBe('file:///C:/mods/crab-pet-data/window/crab.html')
+  expect(fileUrl(String.raw`C:\mods\crab-pet/../claudy-data/window/crab.html`)).toBe('file:///C:/mods/claudy-data/window/crab.html')
 
   const onWindows = launchers('windows', win, 'C:\p', p => p === edge)
   expect(onWindows[0]?.[0]).toBe(edge)
@@ -368,7 +368,7 @@ test('/pet okno writes the page and state and starts a browser window', async ($
   expect(reply.text).toContain('okienku')
   const unix = (k: string) => k.replace(/\\/g, '/')
   const page = [...files.keys()].find(k => unix(k).endsWith('/window/crab.html'))
-  expect(page && files.get(page)).toContain('<title>Claude Pet</title>')
+  expect(page && files.get(page)).toContain('<title>Claudy</title>')
   expect([...files.entries()].find(([k]) => unix(k).endsWith('/window/state.js'))?.[1]).toContain('window.crabState')
   // Whatever system runs the test: the first command opens the page, as an app window or in the browser.
   expect(spawned.length).toBe(1)

@@ -1,7 +1,7 @@
 FROM node:22-alpine
 WORKDIR /app
 COPY server.mjs ./
-ENV PORT=8787 CRAB_DB=/data/crab.db NODE_NO_WARNINGS=1
+ENV PORT=8787 CLAUDY_DB=/data/claudy.db NODE_NO_WARNINGS=1
 VOLUME /data
 EXPOSE 8787
 USER node
