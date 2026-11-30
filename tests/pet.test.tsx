@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { EMPTY, activityFor, baseFor, mood, petSvg, recordLimit, shiftDay, SKINS, streak } from '../hooks/pet.js'
+import { EMPTY, activityFor, baseFor, clean, isUnlocked, mood, petSvg, recordLimit, shiftDay, SKINS, streak } from '../hooks/pet.js'
 
 test('the streak counts days with the 5-hour limit used, and survives an open today', async () => {
   const today = '2026-11-30'
@@ -68,6 +68,19 @@ test('each activity draws its props', async () => {
   expect(petSvg(skin, 'happy', 100, false, 'planning')).toContain('class="board"')
   expect(petSvg(skin, 'happy', 100, false, 'planning')).toContain('class="marker"')
   expect(petSvg(skin, 'happy', 100, false, 'idle')).not.toContain('class="laptop"')
+})
+
+test('test mode unlocks every skin and leaves the record alone', async () => {
+  const wizard = SKINS.find(s => s.id === 'wizard')!
+  const on = clean({ limits: {}, skin: 'wizard', best: 1, test: true })
+
+  expect(isUnlocked(on, wizard)).toBe(true)
+  expect(on.best).toBe(1)
+  expect(on.skin).toBe('wizard')
+
+  const off = clean({ ...on, test: false })
+  expect(isUnlocked(off, wizard)).toBe(false)
+  expect(off.skin).toBe('classic')
 })
 
 test('the propeller cap and the wizard draw their hats, and keep the beret off', async () => {

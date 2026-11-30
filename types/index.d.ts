@@ -5,6 +5,8 @@ export type PetData = {
   skin: string
   /** Longest streak ever reached. */
   best: number
+  /** Test mode (`/pet-test`): every skin unlocked, the streak and the record untouched. */
+  test?: boolean
 }
 
 /** What Claude is doing right now, drawn as the crab's animation. */

@@ -90,8 +90,8 @@ export function recordLimit(data: PetData, today: string, percent: number): PetD
   return { ...next, best: Math.max(data.best, streak(next, today)) }
 }
 
-/** Skins open to the longest streak reached. */
-export const isUnlocked = (data: PetData, skin: Skin): boolean => data.best >= skin.unlockAt
+/** Skins open to the longest streak reached, or all of them in test mode. */
+export const isUnlocked = (data: PetData, skin: Skin): boolean => data.test === true || data.best >= skin.unlockAt
 
 export function nextSkin(data: PetData): Skin | undefined {
   return SKINS.find(skin => !isUnlocked(data, skin))
@@ -114,7 +114,13 @@ export function clean(value: unknown): PetData {
 
   const skin = SKINS.some(s => s.id === raw.skin) ? (raw.skin as string) : 'classic'
 
-  return { limits, skin, best: typeof raw.best === 'number' ? raw.best : 0 }
+  const test = raw.test === true
+  // A skin worn in test mode falls back to one the record has unlocked once test mode is off.
+  const worn = SKINS.find(s => s.id === skin)!
+  const best = typeof raw.best === 'number' ? raw.best : 0
+  const wearable = test || best >= worn.unlockAt ? skin : 'classic'
+
+  return test ? { limits, skin: wearable, best, test } : { limits, skin: wearable, best }
 }
 
 // ---- activity -----------------------------------------------------------

@@ -145,6 +145,7 @@ export const register: Register = on => {
     await save($, await load($))
     await setActivity($, 'idle')
     await $.command.register({ name: 'pet', description: 'Otwórz panel Claude Pet' })
+    await $.command.register({ name: 'pet-test', description: 'Claude Pet: włącz/wyłącz tryb testowy (wszystkie skiny odblokowane)' })
     void openPane($)
     void $.session.usage().then(usage => measure($, usage.rateLimits))
 
@@ -155,6 +156,20 @@ export const register: Register = on => {
     await openPane($)
 
     return { text: 'Claude Pet otwarty.' }
+  })
+
+  on('command.run', { command: 'pet-test' }, async $ => {
+    const before = await load($)
+    const isOn = before.test !== true
+    // clean() puts a test-only skin back to Zielony when test mode goes off.
+    await save($, clean({ ...before, test: isOn }))
+    await openPane($)
+
+    return {
+      text: isOn
+        ? '🧪 Tryb testowy włączony: wszystkie skiny odblokowane. Seria i rekord bez zmian. Wyłącz ponownie /pet-test.'
+        : 'Tryb testowy wyłączony: skiny znów odblokowuje seria.',
+    }
   })
 
   // The engine pushes the usage figures after each turn and when a window moves.
@@ -326,6 +341,7 @@ export const register: Register = on => {
         <Text dimColor>
           Rekord: {data.best} dni · dzień liczy się, gdy zużyjesz {LIMIT_GOAL}% limitu 5h · dane tylko na tym komputerze
         </Text>
+        {data.test === true && <Text color="warning">🧪 Tryb testowy: wszystkie skiny odblokowane (/pet-test wyłącza)</Text>}
       </Box>
     )
   })

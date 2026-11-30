@@ -25,6 +25,8 @@ Mod do aplikacji Claude (Code tab): zielony krab obok czatu, który rośnie raze
   | Dron SwarmHub (wirniki) | 7 dni |
   | Mag (kapelusz z gwiazdkami i broda) | 14 dni |
 
+  `/pet-test` włącza i wyłącza tryb testowy: wszystkie skiny odblokowane, seria i rekord bez zmian.
+
 ## Struktura
 
 ```
