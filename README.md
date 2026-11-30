@@ -33,14 +33,67 @@ Mod do aplikacji Claude (Code tab): zielony krab obok czatu, który rośnie raze
 .claude-plugin/plugin.json   manifest moda
 hooks/hooks.json             rejestruje moduł
 hooks/register.tsx           panel / UI kraba
-hooks/pet.ts                 logika serii, nastroju, skórek i rysunki animacji
-tests/pet.test.tsx           testy
-types/index.d.ts             typy PetData, Activity, LimitWindow
+hooks/pet.ts                 logika serii, nastroju, skórek, tokenów i rysunki SVG
+hooks/pixel.ts               krab jako pixel-art dla terminala (Raster, półbloki ▀)
+hooks/window.ts              okienko na pulpicie: strona, state.js, komendy otwarcia na Mac/Linux/Windows
+tests/pet.test.tsx           testy moda
+types/index.d.ts             typy PetData, Activity, LimitWindow, Friends, Board
+server/server.mjs            kod serwera rankingu (Node 22+, SQLite, zero zależności)
+server/server.test.mjs       testy serwera (node --test)
+server/Dockerfile, docker-compose.yml
 ```
+
+## Krab w CLI i w okienku 🪟
+
+- W terminalu (`claude` w Mac/Linux/Windows) `/pet` pokazuje panel z **animowanym krabem w pixel-arcie**
+  (nastroje, myślenie, kodowanie, malowanie, planowanie, skiny) i tekstem: seria, limit 5h, tokeny, top 5 rankingu.
+- `/pet okno` otwiera **małe okienko na pulpicie** z animowanym kraba (SVG), które aktualizuje się na żywo.
+  Otwiera je Chrome/Edge/Chromium/Brave w trybie aplikacji (`--app`); bez nich — domyślna przeglądarka w karcie.
+  Na WSL okno otwiera się po stronie Windowsa.
+- `/pet zamknij` zamyka okienko.
+
+## Ranking znajomych 🏆
+
+Krab liczy spalone tokeny każdej tury (**input + output**, też subagentów; cache osobno, do rankingu nie wchodzi)
+i porównuje je ze znajomymi razem z serią limitów 5h: zakładki **Dziś** i **7 dni**.
+
+**Serwer** (`server/`, hostuje jedna osoba z grupy):
+- `node server/server.mjs` (Node 22.13+) albo `docker compose up -d` w `server/`. Port `PORT` (8787), baza `CRAB_DB` (`crab.db`).
+- Opcjonalnie `CRAB_TOKEN=…`: wtedy serwer wymaga tokenu, a zaproszenie ma postać `https://serwer#grupa#token`.
+- Wystaw go przez HTTPS za reverse proxy (np. Caddy: `ranking.example.com { reverse_proxy localhost:8787 }`).
+  Może siedzieć pod podścieżką (`https://example.com/crab`), byle proxy przekazywało `/score`, `/board`, `/health`.
+- API: `POST /score`, `GET /board?group=&today=`, `GET /health`.
+
+**Komendy:**
+| Komenda | Co robi |
+|---|---|
+| `/pet-znajomi dolacz <serwer>#<grupa>[#token] <nick>` | dołącza do grupy i od razu wysyła wynik |
+| `/pet-znajomi zaproszenie` | linia do wysłania znajomemu |
+| `/pet-znajomi odswiez` | wysyła wynik i pobiera ranking teraz |
+| `/pet-znajomi wyjdz` | przestaje wysyłać (wyniki zostają na serwerze) |
+
+Wysyłane są tylko: nick, losowe id komputera, tokeny z ostatnich 7 dni, seria i rekord — najwyżej raz na minutę.
+Kod grupy (i ewentualny token) działa jak hasło; bez kont, więc to zabawa dla znajomych, nie liga.
+Dwa komputery jednej osoby to dwa wiersze (różne id). Zwykły `http://` działa tylko dla `localhost`.
 
 ## Instalacja
 
-Skopiuj folder do `~/.claude/mods/crab-pet` i otwórz kraba komendą `/pet`.
+Mac / Linux:
+
+```bash
+git clone https://github.com/PiotrekPWP25/PetCRAB.git ~/.claude/mods/crab-pet
+```
+
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/PiotrekPWP25/PetCRAB.git "$HOME\.claude\mods\crab-pet"
+```
+
+Potem uruchom Claude Code od nowa (aplikację albo `claude` w terminalu) i wpisz `/pet`.
+Aktualizacja: `git -C ~/.claude/mods/crab-pet pull` i restart sesji.
+
+Bez gita: pobierz ZIP z GitHuba i rozpakuj tak, żeby `~/.claude/mods/crab-pet/.claude-plugin/plugin.json` istniał.
 
 ## Synchronizacja
 

@@ -1,0 +1,213 @@
+// crab-pet: serwer rankingu znajomych. Node 22.13+ (wbudowane node:http i node:sqlite), zero zależności.
+//
+//   POST /score  { group, id, nick, today, days: { "YYYY-MM-DD": tokeny }, streak, best }
+//   GET  /board?group=X&today=YYYY-MM-DD  →  { today: [...], week: [...] }  (wiersz: { id, nick, tokens, streak, best })
+//   GET  /health →  { ok: true }
+//
+// Zmienne: PORT (8787), CRAB_DB (./crab.db, ":memory:" w testach), CRAB_TOKEN (opcjonalny: wymagany Bearer).
+
+import { createServer } from 'node:http'
+import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const ID = /^[0-9a-f]{8,32}$/
+const MAX_BODY = 8 * 1024
+const RATE_PER_MIN = 30
+
+const count = value => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), 1e12) : 0)
+
+/** The key `n` days before `key`. */
+export function shift(key, n) {
+  const [y, m, d] = key.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10)
+}
+
+export function openDb(file) {
+  const db = new DatabaseSync(file)
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS scores (
+      grp TEXT NOT NULL, id TEXT NOT NULL, nick TEXT NOT NULL, day TEXT NOT NULL,
+      tokens INTEGER NOT NULL DEFAULT 0, streak INTEGER, best INTEGER, updated_at TEXT NOT NULL,
+      PRIMARY KEY (grp, id, day)
+    );`)
+  return db
+}
+
+/** Stores one upload; returns an error text or undefined. */
+export function saveScore(db, body) {
+  if (typeof body !== 'object' || body === null) {
+    return 'zły JSON'
+  }
+
+  const group = typeof body.group === 'string' ? body.group.slice(0, 40) : ''
+  const id = typeof body.id === 'string' ? body.id : ''
+  const nick = typeof body.nick === 'string' ? body.nick.trim().slice(0, 20) : ''
+  const today = typeof body.today === 'string' ? body.today : ''
+
+  if (!group || !ID.test(id) || !nick || !DAY.test(today) || typeof body.days !== 'object' || body.days === null) {
+    return 'brak pól'
+  }
+
+  const now = new Date().toISOString()
+  // Never lower a day's tokens; the streak and record are only current on today's row.
+  const upsert = db.prepare(`
+    INSERT INTO scores (grp, id, nick, day, tokens, streak, best, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (grp, id, day) DO UPDATE SET
+      nick = excluded.nick,
+      tokens = MAX(scores.tokens, excluded.tokens),
+      streak = COALESCE(excluded.streak, scores.streak),
+      best = COALESCE(excluded.best, scores.best),
+      updated_at = excluded.updated_at`)
+
+  db.exec('BEGIN')
+  try {
+    // Only the 7 days ending the sender's today.
+    for (let i = 0; i < 7; i += 1) {
+      const day = shift(today, i)
+      const isToday = i === 0
+
+      if (!(day in body.days) && !isToday) {
+        continue
+      }
+
+      const tokens = count(body.days[day])
+
+      if (tokens === 0 && !isToday) {
+        continue
+      }
+
+      upsert.run(group, id, nick, day, tokens, isToday ? count(body.streak) : null, isToday ? count(body.best) : null, now)
+    }
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+
+  return undefined
+}
+
+/** The group's leaderboards for `today` and the 7 days ending it, most tokens first. */
+export function board(db, group, today) {
+  const rows = db
+    .prepare('SELECT id, nick, day, tokens, streak, best FROM scores WHERE grp = ? AND day BETWEEN ? AND ? ORDER BY day')
+    .all(group, shift(today, 6), today)
+  const people = new Map()
+
+  for (const r of rows) {
+    const p = people.get(r.id) ?? { id: r.id, nick: r.nick, today: 0, week: 0, streak: 0, best: 0, lastDay: '' }
+    p.week += r.tokens
+
+    if (r.day === today) {
+      p.today = r.tokens
+    }
+
+    // Rows come oldest first: the newest day wins nick, streak and record.
+    p.lastDay = r.day
+    p.nick = r.nick
+    p.streak = r.streak ?? p.streak
+    p.best = r.best ?? p.best
+    people.set(r.id, p)
+  }
+
+  const list = [...people.values()]
+  // A streak whose newest day is older than yesterday has broken since.
+  const row = (p, tokens) => ({ id: p.id, nick: p.nick, tokens, streak: p.lastDay >= shift(today, 1) ? p.streak : 0, best: p.best })
+  const byTokens = (a, b) => b.tokens - a.tokens
+
+  return {
+    today: list.filter(p => p.lastDay === today).map(p => row(p, p.today)).sort(byTokens),
+    week: list.map(p => row(p, p.week)).sort(byTokens),
+  }
+}
+
+export function makeServer({ db, token }) {
+  const hits = new Map()
+
+  const send = (res, status, value) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(JSON.stringify(value))
+  }
+
+  return createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x')
+
+    if (req.method === 'GET' && url.pathname === '/health') {
+      return send(res, 200, { ok: true })
+    }
+
+    // At most RATE_PER_MIN requests a minute from one address.
+    const ip = req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() || req.socket.remoteAddress || '?'
+    const minute = Math.floor(Date.now() / 60000)
+    const hit = hits.get(ip)
+    const n = hit && hit.minute === minute ? hit.n + 1 : 1
+    hits.set(ip, { minute, n })
+
+    if (hits.size > 10000) {
+      hits.clear()
+    }
+
+    if (n > RATE_PER_MIN) {
+      return send(res, 429, { error: 'za dużo żądań' })
+    }
+
+    if (token && req.headers.authorization !== `Bearer ${token}`) {
+      return send(res, 401, { error: 'zły token' })
+    }
+
+    if (req.method === 'GET' && url.pathname === '/board') {
+      const group = url.searchParams.get('group') ?? ''
+      const today = url.searchParams.get('today') ?? ''
+
+      if (!group || !DAY.test(today)) {
+        return send(res, 400, { error: 'brak group/today' })
+      }
+
+      return send(res, 200, board(db, group.slice(0, 40), today))
+    }
+
+    if (req.method === 'POST' && url.pathname === '/score') {
+      let size = 0
+      const parts = []
+
+      req.on('data', part => {
+        size += part.length
+
+        if (size > MAX_BODY) {
+          send(res, 413, { error: 'za duże' })
+          req.destroy()
+          return
+        }
+
+        parts.push(part)
+      })
+      req.on('end', () => {
+        if (res.headersSent) {
+          return
+        }
+
+        let body
+
+        try {
+          body = JSON.parse(Buffer.concat(parts).toString('utf8'))
+        } catch {
+          return send(res, 400, { error: 'zły JSON' })
+        }
+
+        const error = saveScore(db, body)
+        return error ? send(res, 400, { error }) : send(res, 200, { ok: true })
+      })
+      return
+    }
+
+    send(res, 404, { error: 'nie ma' })
+  })
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const port = Number(process.env.PORT ?? 8787)
+  const server = makeServer({ db: openDb(process.env.CRAB_DB ?? 'crab.db'), token: process.env.CRAB_TOKEN || undefined })
+  server.listen(port, () => console.log(`🦀 crab-pet ranking na :${port}${process.env.CRAB_TOKEN ? ' (z tokenem)' : ''}`))
+}

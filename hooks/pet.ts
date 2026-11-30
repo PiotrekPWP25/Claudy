@@ -1,4 +1,4 @@
-import type { Activity, PetData } from '../types'
+import type { Activity, Board, BoardRow, PetData, TokenDay } from '../types'
 
 /** Share of the 5-hour limit (in %) that makes a day count toward the streak. */
 export const LIMIT_GOAL = 80
@@ -120,8 +120,199 @@ export function clean(value: unknown): PetData {
   const best = typeof raw.best === 'number' ? raw.best : 0
   const wearable = test || best >= worn.unlockAt ? skin : 'classic'
 
-  return test ? { limits, skin: wearable, best, test } : { limits, skin: wearable, best }
+  const tokens: Record<string, TokenDay> = {}
+
+  for (const [key, day] of Object.entries(raw.tokens ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)).slice(-TOKEN_DAYS)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(key) && typeof day === 'object' && day !== null) {
+      tokens[key] = { used: count(day.used), cache: count(day.cache) }
+    }
+  }
+
+  const base: PetData = test ? { limits, skin: wearable, best, test } : { limits, skin: wearable, best }
+
+  return Object.keys(tokens).length > 0 ? { ...base, tokens } : base
 }
+
+// ---- tokens -------------------------------------------------------------
+
+/** How many days of token counts are kept. */
+const TOKEN_DAYS = 30
+
+const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0)
+
+/** The four token counts a turn reports, as the API spells them. */
+export type TokenUsage = {
+  input_tokens: number
+  output_tokens: number
+  cache_read_input_tokens: number
+  cache_creation_input_tokens: number
+}
+
+/** Adds one turn's tokens to today: input + output count as burned, the cache goes aside. */
+export function addTokens(data: PetData, today: string, usage: TokenUsage): PetData {
+  const used = count(usage.input_tokens) + count(usage.output_tokens)
+  const cache = count(usage.cache_read_input_tokens) + count(usage.cache_creation_input_tokens)
+
+  if (used === 0 && cache === 0) {
+    return data
+  }
+
+  const before = data.tokens?.[today] ?? { used: 0, cache: 0 }
+  const tokens = Object.fromEntries(
+    Object.entries({ ...data.tokens, [today]: { used: before.used + used, cache: before.cache + cache } })
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .slice(-TOKEN_DAYS),
+  )
+
+  return { ...data, tokens }
+}
+
+/** The tokens burned on `key`. */
+export const dayTokens = (data: PetData, key: string): number => data.tokens?.[key]?.used ?? 0
+
+/** The tokens burned over the 7 days ending `today`. */
+export function weekTokens(data: PetData, today: string): number {
+  let sum = 0
+
+  for (let i = 0; i < 7; i += 1) {
+    sum += dayTokens(data, shiftDay(today, i))
+  }
+
+  return sum
+}
+
+/** The 7 days ending `today` with their burned tokens, as sent to the leaderboard. */
+export function recentTokens(data: PetData, today: string): Record<string, number> {
+  const days: Record<string, number> = {}
+
+  for (let i = 0; i < 7; i += 1) {
+    const key = shiftDay(today, i)
+    days[key] = dayTokens(data, key)
+  }
+
+  return days
+}
+
+/** A token count in Polish short form: 820, 35 tys., 1,2 mln, 3,4 mld. */
+export function formatTokens(n: number): string {
+  const one = (x: number) => (Math.round(x * 10) / 10).toString().replace('.', ',')
+
+  if (n >= 1e9) {
+    return `${one(n / 1e9)} mld`
+  }
+
+  if (n >= 1e6) {
+    return `${one(n / 1e6)} mln`
+  }
+
+  if (n >= 1e4) {
+    return `${Math.round(n / 1e3)} tys.`
+  }
+
+  return String(Math.round(n))
+}
+
+// ---- friends ------------------------------------------------------------
+
+/** What `/pet-znajomi <args>` asks for. */
+export type FriendsCommand =
+  | { kind: 'join'; url: string; group: string; nick: string; token?: string }
+  | { kind: 'invite' }
+  | { kind: 'leave' }
+  | { kind: 'refresh' }
+  | { kind: 'status' }
+  | { kind: 'error'; text: string }
+
+const NICK_MAX = 20
+const GROUP_MAX = 40
+
+/** The invite of a group: `<server>#<group>`, or `<server>#<group>#<token>` for a server with a token. */
+export const inviteOf = (f: { url: string; group: string; token?: string }): string =>
+  `${f.url}#${f.group}${f.token !== undefined ? `#${f.token}` : ''}`
+
+/** https anywhere; plain http only to this computer. */
+const SERVER_URL = /^(https:\/\/[^\s#]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/[^\s#]*)?)$/
+
+/** Reads `/pet-znajomi` arguments: `dolacz <server>#<grupa>[#token] <nick>`, `zaproszenie`, `wyjdz`, `odswiez`. */
+export function parseFriends(args: string): FriendsCommand {
+  const [verb = '', ...rest] = args.trim().split(/\s+/)
+  const word = verb.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace('ł', 'l')
+
+  if (word === '') {
+    return { kind: 'status' }
+  }
+
+  if (word === 'zaproszenie' || word === 'invite') {
+    return { kind: 'invite' }
+  }
+
+  if (word === 'wyjdz' || word === 'leave') {
+    return { kind: 'leave' }
+  }
+
+  if (word === 'odswiez' || word === 'refresh') {
+    return { kind: 'refresh' }
+  }
+
+  if (word !== 'dolacz' && word !== 'join') {
+    return { kind: 'error', text: `Nie znam „${verb}”. Użyj: dolacz, zaproszenie, odswiez, wyjdz.` }
+  }
+
+  const [invite = '', ...nickWords] = rest
+  const [rawUrl = '', group = '', token, ...extra] = invite.split('#')
+  const url = rawUrl.replace(/\/+$/, '')
+  const nick = nickWords.join(' ').trim()
+
+  if (!SERVER_URL.test(url) || group === '' || token === '' || extra.length > 0) {
+    return { kind: 'error', text: 'Zaproszenie ma postać https://serwer#kod-grupy (albo …#kod-grupy#token)' }
+  }
+
+  if (group.length > GROUP_MAX) {
+    return { kind: 'error', text: `Kod grupy może mieć najwyżej ${GROUP_MAX} znaków.` }
+  }
+
+  if (nick === '' || nick.length > NICK_MAX) {
+    return { kind: 'error', text: `Podaj nick (1–${NICK_MAX} znaków) po zaproszeniu.` }
+  }
+
+  return token === undefined ? { kind: 'join', url, group, nick } : { kind: 'join', url, group, nick, token }
+}
+
+/** A leaderboard row as the server sent it, made safe to draw; undefined when unusable. */
+export function cleanRow(value: unknown): BoardRow | undefined {
+  if (typeof value !== 'object' || value === null) {
+    return undefined
+  }
+
+  const raw = value as Record<string, unknown>
+
+  if (typeof raw.id !== 'string' || typeof raw.nick !== 'string') {
+    return undefined
+  }
+
+  return { id: raw.id, nick: raw.nick.slice(0, NICK_MAX), tokens: count(raw.tokens), streak: count(raw.streak), best: count(raw.best) }
+}
+
+/** The server's `{ today, week }` answer as two leaderboards, most tokens first. */
+export function parseBoard(text: string, at: number): NonNullable<Board> {
+  const json = JSON.parse(text) as { today?: unknown; week?: unknown; error?: unknown }
+
+  if (typeof json.error === 'string') {
+    return { today: [], week: [], at, error: json.error }
+  }
+
+  const rows = (list: unknown) =>
+    (Array.isArray(list) ? list : [])
+      .map(cleanRow)
+      .filter((row): row is BoardRow => row !== undefined)
+      .sort((a, b) => b.tokens - a.tokens)
+
+  return { today: rows(json.today), week: rows(json.week), at }
+}
+
+/** A random id for this computer on the leaderboard: 16 hex digits. */
+export const newId = (): string =>
+  Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
 
 // ---- activity -----------------------------------------------------------
 

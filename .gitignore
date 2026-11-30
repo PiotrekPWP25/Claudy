@@ -1,2 +1,5 @@
 node_modules/
 .claude-plugin/types/
+*.db
+*.db-wal
+*.db-shm
