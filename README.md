@@ -2,6 +2,46 @@
 
 **Claudy** to zielony krab obok czatu w Claude Code (aplikacja i `claude` w terminalu), który rośnie razem z Twoją codzienną serią i ściga się ze znajomymi na tokeny.
 
+## 👋 Dla znajomych: szybki start
+
+Krab rośnie razem z Twoją codzienną serią: dzień się liczy, gdy wykorzystasz 80% limitu 5h.
+Za serię odblokowujesz skiny, a w rankingu widać, kto spalił więcej tokenów.
+
+**1. Instalacja (raz)**
+
+Mac / Linux:
+
+```bash
+git clone https://github.com/PiotrekPWP25/Claudy.git ~/.claude/mods/crab-pet
+```
+
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/PiotrekPWP25/Claudy.git "$HOME\.claude\mods\crab-pet"
+```
+
+Bez gita: pobierz ZIP (zielony przycisk *Code → Download ZIP*) i rozpakuj tak, żeby powstał folder `~/.claude/mods/crab-pet` z plikami w środku.
+⚠️ Folder musi się nazywać dokładnie `crab-pet`.
+
+**2. Uruchom Claude Code od nowa** (aplikację albo `claude` w terminalu).
+
+**3. Komendy**
+
+| Komenda | Co robi |
+|---|---|
+| `/pet` | otwiera kraba (w terminalu animowany pixel-art) |
+| `/pet okno` | krab w małym okienku na pulpicie |
+| `/pet zamknij` | zamyka okienko |
+| `/pet-znajomi dolacz <adres-serwera>#<grupa> TwójNick` | dołącza do rankingu (linię z adresem i grupą dostaniesz od kogoś z grupy) |
+| `/pet-znajomi zaproszenie` | daje linię do wysłania kolejnej osobie |
+
+Do rankingu idą tylko nick, tokeny i seria, nic więcej.
+
+**Aktualizacja:** `git -C ~/.claude/mods/crab-pet pull` i restart Claude Code.
+
+Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5h.
+
 - **Seria limitów:** dzień liczy się do serii, gdy zużyjesz co najmniej **80% limitu 5h** (okno `five_hour` z `rateLimits` silnika, strefa Europe/Warsaw). Działa tylko na subskrypcji.
 - Panel pokazuje limit 5h na żywo (z godziną resetu), dzisiejszy rekord i kalendarz 30 dni.
 - Nastrój kraba: **happy** (dziś limit wyciśnięty), **hungry** (seria trwa, dziś jeszcze nie), **sad** (brak serii).
