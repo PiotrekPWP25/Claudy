@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { EMPTY, activityFor, mood, petSvg, recordLimit, shiftDay, SKINS, streak } from '../hooks/pet.js'
+import { EMPTY, activityFor, baseFor, mood, petSvg, recordLimit, shiftDay, SKINS, streak } from '../hooks/pet.js'
 
 test('the streak counts days with the 5-hour limit used, and survives an open today', async () => {
   const today = '2026-11-30'
@@ -48,10 +48,14 @@ test('tools map to what the crab does', async () => {
   expect(activityFor('mcp__visualize__show_widget')).toBe('painting')
   expect(activityFor('mcp__891c37cf__generate-design')).toBe('painting')
   expect(activityFor('mcp__figma__use_figma')).toBe('painting')
-  expect(activityFor('mcp__ccd_turn__update_plan')).toBe('planning')
-  expect(activityFor('TodoWrite')).toBe('planning')
   expect(activityFor('EnterPlanMode')).toBe('planning')
-  expect(activityFor('Skill', 'product-management:write-spec')).toBe('planning')
+  // Plan mode: the whiteboard between tools and for reading tools; auto and others: thinking.
+  expect(baseFor('plan')).toBe('planning')
+  expect(baseFor('auto')).toBe('thinking')
+  expect(baseFor(undefined)).toBe('thinking')
+  expect(activityFor('Read', 'a.ts', baseFor('plan'))).toBe('planning')
+  expect(activityFor('mcp__ccd_turn__update_plan', undefined, baseFor('auto'))).toBe('thinking')
+  expect(activityFor('Write', 'mockup.html', baseFor('plan'))).toBe('painting')
 })
 
 test('each activity draws its props', async () => {

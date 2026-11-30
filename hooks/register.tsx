@@ -9,6 +9,7 @@ import {
   SKINS,
   activityFor,
   barSvg,
+  baseFor,
   calendarSvg,
   clean,
   dayKey,
@@ -96,11 +97,13 @@ const HOLD_MS = 2500
 // Each change of activity bumps `seq`; a delayed change applies only if nothing came after it.
 let seq = 0
 let holdUntil = 0
+// The session's permission mode, as the last prompt or tool call reported it.
+let permissionMode: string | undefined
 
 async function show($: EngineInterface, value: Activity): Promise<void> {
   seq += 1
   await setActivity($, value)
-  holdUntil = value === 'thinking' || value === 'idle' ? 0 : (await $.clock.now()) + HOLD_MS
+  holdUntil = value === 'thinking' || value === 'idle' || value === baseFor(permissionMode) ? 0 : (await $.clock.now()) + HOLD_MS
 }
 
 /** Switches to `value` once the current pose has been held long enough; never waits the caller. */
@@ -165,9 +168,16 @@ export const register: Register = on => {
 
   // ---- what Claude is doing, drawn as the crab's animation ----
 
+  // The permission mode rides on the settings-hook events: plan mode draws the whiteboard.
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    permissionMode = e.permission_mode ?? permissionMode
+
+    return next(e)
+  })
+
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      await show($, 'thinking')
+      await show($, baseFor(permissionMode))
     }
 
     return next(e)
@@ -180,20 +190,31 @@ export const register: Register = on => {
         : 'skill' in e && typeof e.skill === 'string'
           ? e.skill
           : undefined
-    const doing = activityFor(e.tool, hint)
+    const base = baseFor(permissionMode)
+    const doing = activityFor(e.tool, hint, base)
 
-    // A reading tool does not cut a held painting or coding pose short.
-    if (doing === 'thinking') {
-      settle($, 'thinking')
+    // A reading tool does not cut a held pose short.
+    if (doing === base) {
+      settle($, base)
     } else {
       await show($, doing)
     }
 
     try {
-      return await next(e)
+      const result = await next(e)
+
+      // Plan mode can start or end inside a turn; the next prompt reports the mode again.
+      if (e.tool === 'EnterPlanMode' && !result.isError) {
+        permissionMode = 'plan'
+      } else if (e.tool === 'ExitPlanMode' && !result.isError) {
+        permissionMode = undefined
+      }
+
+      return result
     } finally {
-      // Back to thinking until the next tool or the end of the turn.
-      settle($, 'thinking')
+      // Back to the base pose until the next tool or the end of the turn;
+      // read the mode again, as Enter/ExitPlanMode may have just changed it.
+      settle($, baseFor(permissionMode))
     }
   })
 

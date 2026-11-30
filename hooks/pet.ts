@@ -113,19 +113,20 @@ const PAINT_TOOL =
 /** Skills that make slides, mockups or graphics. */
 const PAINT_SKILL = /(pptx|prezka|slides?|deck|presentation|mockup|design|grafik|canva|figma|ui-ux|anti-ai-slop|component-reference)/i
 const CODE_TOOL = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell'])
-/** Tools that make or change a plan or a task list. */
-const PLAN_TOOL = /(update_plan|TodoWrite|Plan[Mm]ode|^Task(Create|Update)$|schedule|sprint|roadmap)/
-/** Skills that plan, brainstorm or write a spec. */
-const PLAN_SKILL = /(plan|brainstorm|spec|roadmap|storyline|sprint|council)/i
+/** Entering or leaving plan mode; the rest of plan mode draws the whiteboard through `base`. */
+const PLAN_TOOL = /^(Enter|Exit)PlanMode$/
 /** Pictures, decks and design files, or a file named like a mockup or a deck. */
 const PICTURE_FILE = /(\.(png|jpe?g|gif|webp|svg|pptx|potx|key|odp|fig|sketch)$|(mockup|wireframe|slides?|deck|prezentacj|prezka|presentation)[^/\\]*$)/i
 
+/** The pose between tools: the whiteboard in plan mode, thinking in every other mode. */
+export const baseFor = (permissionMode: string | undefined): Activity => (permissionMode === 'plan' ? 'planning' : 'thinking')
+
 /**
  * What the crab does while `tool` runs. `hint` is the file a Write or Edit touches,
- * or the skill a Skill call loads.
+ * or the skill a Skill call loads; `base` is the pose for tools that only read.
  */
-export function activityFor(tool: string, hint?: string): Activity {
-  if (PLAN_TOOL.test(tool) || (tool === 'Skill' && hint !== undefined && PLAN_SKILL.test(hint))) {
+export function activityFor(tool: string, hint?: string, base: Activity = 'thinking'): Activity {
+  if (PLAN_TOOL.test(tool)) {
     return 'planning'
   }
 
@@ -137,7 +138,7 @@ export function activityFor(tool: string, hint?: string): Activity {
     return 'painting'
   }
 
-  return CODE_TOOL.has(tool) ? 'coding' : 'thinking'
+  return CODE_TOOL.has(tool) ? 'coding' : base
 }
 
 export const ACTIVITY_TEXT: Record<Activity, string> = {

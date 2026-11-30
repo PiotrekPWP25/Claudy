@@ -11,7 +11,9 @@ Mod do aplikacji Claude (Code tab): zielony krab obok czatu, który rośnie raze
   | myśli (początek tury, czytanie, szukanie) | okulary + dymek z mrugającymi kropkami 🤔 |
   | pisze kod (Edit, Write, Bash, PowerShell…) | stuka w laptopa, kod sam się pisze 💻 |
   | generuje grafikę, prezentację albo mockup (Picsart, Figma, Canva, Artifact, widgety, skill pptx, zapis .png/.svg/.pptx albo pliku `mockup*`/`slides*`) | beret, sztaluga i pędzel 🎨 |
-  | planuje (lista zadań, tryb planowania, skille plan/spec/brainstorm) | pisze markerem checklistę na whiteboardzie 📋 |
+  | jest w **trybie plan** (cała tura, też przy czytaniu plików) | pisze markerem checklistę na whiteboardzie 📋 |
+
+  W trybie plan whiteboard zastępuje myślenie; w auto i pozostałych trybach krab myśli w okularach. Tryb jest odczytywany przy każdym wysłanym prompcie (`classic.UserPromptSubmit`) oraz przy `EnterPlanMode`/`ExitPlanMode`.
 
   Kodowanie, malowanie i planowanie zostają na ekranie co najmniej 2,5 s, nawet gdy narzędzie skończy szybciej.
 - Skórki odblokowywane serią:
