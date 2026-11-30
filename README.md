@@ -21,7 +21,9 @@ Mod do aplikacji Claude (Code tab): zielony krab obok czatu, który rośnie raze
   |---|---|
   | Zielony | 0 dni |
   | Neon (poświata) | 3 dni |
+  | Czapka śmigło (kręcące się śmigło) | 5 dni |
   | Dron SwarmHub (wirniki) | 7 dni |
+  | Mag (kapelusz z gwiazdkami i broda) | 14 dni |
 
 ## Struktura
 

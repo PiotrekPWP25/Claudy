@@ -5,13 +5,25 @@ export const LIMIT_GOAL = 80
 
 export const EMPTY: PetData = { limits: {}, skin: 'classic', best: 0 }
 
-export type Skin = { id: string; name: string; unlockAt: number; body: string; shade: string; extra: 'none' | 'glow' | 'rotors' }
+export type Skin = {
+  id: string
+  name: string
+  unlockAt: number
+  body: string
+  shade: string
+  extra: 'none' | 'glow' | 'rotors' | 'propeller' | 'wizard'
+}
 
 export const SKINS: readonly Skin[] = [
   { id: 'classic', name: 'Zielony', unlockAt: 0, body: '#22c55e', shade: '#15803d', extra: 'none' },
   { id: 'neon', name: 'Neon', unlockAt: 3, body: '#39ff6a', shade: '#00c13a', extra: 'glow' },
+  { id: 'propeller', name: 'Czapka śmigło', unlockAt: 5, body: '#22c55e', shade: '#15803d', extra: 'propeller' },
   { id: 'drone', name: 'Dron SwarmHub', unlockAt: 7, body: '#22c55e', shade: '#166534', extra: 'rotors' },
+  { id: 'wizard', name: 'Mag', unlockAt: 14, body: '#22c55e', shade: '#15803d', extra: 'wizard' },
 ]
+
+/** A skin with its own hat: the painter's beret stays off it. */
+export const hasHat = (skin: Skin): boolean => skin.extra === 'propeller' || skin.extra === 'wizard'
 
 export type Mood = 'happy' | 'hungry' | 'sad'
 
@@ -179,6 +191,45 @@ function crabParts(skin: Skin, mood: Mood, isLocked: boolean, activity: Activity
   <g class="legs-b"><rect x="4" y="7" width="1" height="2" fill="${shade}"/><rect x="9" y="7" width="1" height="2" fill="${shade}"/></g>`
 }
 
+/** The skin's hat (and the wizard's beard), drawn on the crab; a locked skin draws it dark. */
+function hatParts(skin: Skin, isLocked: boolean): string {
+  const c = (color: string, dark = '#161d16') => (isLocked ? dark : color)
+
+  if (skin.extra === 'propeller') {
+    // Red, yellow, blue and green panels, a green peak to the right, a spinning propeller on top.
+    // The green panel and peak are darker than the crab, so they stand apart from its body.
+    const panels = [c('#ef4444'), c('#facc15'), c('#3b82f6'), c('#166534', '#1b241b')]
+    const row = (y: number, h: number, x0: number, w: number) =>
+      panels.map((fill, i) => `<rect x="${x0 + i * w}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`).join('')
+
+    return `<g class="hat">
+    ${row(-1, 1, 4.2, 0.9)}${row(0, 1.2, 3.2, 1.4)}${row(1.2, 1.4, 2.4, 1.8)}
+    <rect x="8.6" y="2.3" width="3.6" height="0.7" fill="${c('#14532d')}"/>
+    <rect x="5.85" y="-2.6" width="0.3" height="1.7" fill="${c('#94a3b8')}"/>
+    <rect x="5.55" y="-1.5" width="0.9" height="0.6" fill="${c('#facc15')}"/>
+    <g class="prop"><rect x="3.4" y="-3.1" width="2.6" height="0.55" fill="${c('#ef4444')}"/><rect x="6" y="-3.1" width="2.6" height="0.55" fill="${c('#3b82f6')}"/></g>
+  </g>`
+  }
+
+  if (skin.extra === 'wizard') {
+    // A tall purple hat with a gold band and stars, and a long white beard.
+    return `<g class="beard">
+    <path d="M3 5.4 H9 L8.3 7.6 L6 9.6 L3.7 7.6 Z" fill="${c('#f8fafc', '#1b241b')}" shape-rendering="geometricPrecision"/>
+    <path d="M4.6 6.4 L6 8.6 L7.4 6.4" fill="none" stroke="${c('#cbd5e1', '#161d16')}" stroke-width="0.3" shape-rendering="geometricPrecision"/>
+  </g>
+  <g class="hat">
+    <path d="M6.6 -5.6 Q6.2 -3.4 9.3 2.2 H2.7 Q5 -1.6 6.6 -5.6 Z" fill="${c('#7c3aed')}" shape-rendering="geometricPrecision"/>
+    <rect x="1.4" y="2" width="9.2" height="0.8" fill="${c('#5b21b6')}"/>
+    <rect x="3.4" y="1.1" width="5.4" height="0.6" fill="${c('#facc15')}"/>
+    <rect class="star" x="5.6" y="-1.6" width="0.6" height="0.6" fill="${c('#fde047')}"/>
+    <rect class="star s-b" x="6.6" y="-0.2" width="0.5" height="0.5" fill="${c('#fde047')}"/>
+    <rect class="star s-c" x="4.6" y="0.2" width="0.4" height="0.4" fill="${c('#fde047')}"/>
+  </g>`
+  }
+
+  return ''
+}
+
 /** Glasses on the eyes; they move with the crab. */
 const GLASSES = `
   <g class="glasses">
@@ -308,7 +359,15 @@ export function petSvg(skin: Skin, mood: Mood, size: number, isLocked = false, a
       : ''
   const doing = isLocked ? 'idle' : (activity ?? 'idle')
   // The stage view keeps one size for every activity, so the crab does not jump.
-  const [vx, vy, vw, vh] = activity === undefined ? [-1, -2, 14, 12] : [-2, -6.5, 23, 16]
+  // A wardrobe picture of a hat skin grows upward to fit the hat.
+  const [vx, vy, vw, vh] =
+    activity !== undefined ? [-2, -6.5, 23, 16] : skin.extra === 'wizard' ? [-1, -6, 14, 16] : skin.extra === 'propeller' ? [-1, -3.5, 14, 13.5] : [-1, -2, 14, 12]
+  const worn = doing === 'painting' && hasHat(skin) ? '' : WORN[doing]
+  const hatMotion = isLocked
+    ? ''
+    : `.prop { transform-box: fill-box; transform-origin: 50% 50%; animation: spin 0.3s linear infinite; }
+  .star { animation: twinkle 1.6s ease-in-out infinite; } .s-b { animation-delay: 0.5s; } .s-c { animation-delay: 1s; }
+  .beard { transform-box: fill-box; transform-origin: 50% 0%; animation: sway 2.4s ease-in-out infinite; }`
   const height = Math.round((size * vh) / vw)
   const motion = isLocked ? '' : doing === 'idle' ? MOTION[mood] : ACTIVITY_MOTION[doing]
 
@@ -334,9 +393,12 @@ ${glow}
   @keyframes scribble { 0%, 100% { transform: rotate(0deg) translate(0, 0); } 50% { transform: rotate(-8deg) translate(0.3px, -0.2px); } }
   @keyframes write { 0% { stroke-dashoffset: 10; } 12%, 90% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 10; } }
   @keyframes tilt { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+  @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+  @keyframes sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+  ${hatMotion}
   ${motion}
 </style>
-<g class="crab"${glow ? ' filter="url(#glow)"' : ''}>${crabParts(skin, mood, isLocked, doing)}${WORN[doing]}</g>
+<g class="crab"${glow ? ' filter="url(#glow)"' : ''}>${crabParts(skin, mood, isLocked, doing)}${hatParts(skin, isLocked)}${worn}</g>
 ${STAGE[doing]}
 </svg>`
 }

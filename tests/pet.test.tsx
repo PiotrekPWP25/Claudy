@@ -70,6 +70,17 @@ test('each activity draws its props', async () => {
   expect(petSvg(skin, 'happy', 100, false, 'idle')).not.toContain('class="laptop"')
 })
 
+test('the propeller cap and the wizard draw their hats, and keep the beret off', async () => {
+  const cap = SKINS.find(s => s.id === 'propeller')!
+  const wizard = SKINS.find(s => s.id === 'wizard')!
+
+  expect(petSvg(cap, 'happy', 100)).toContain('class="prop"')
+  expect(petSvg(wizard, 'happy', 100)).toContain('class="beard"')
+  expect(petSvg(wizard, 'happy', 100)).toContain('viewBox="-1 -6 14 16"')
+  expect(petSvg(wizard, 'happy', 100, false, 'painting')).not.toContain('class="beret"')
+  expect(petSvg(cap, 'happy', 64, true)).not.toContain('animation: spin 0.3s')
+})
+
 const desktopPane = {
   plugin: 'crab-pet',
   component: 'Pane',
