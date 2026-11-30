@@ -1,57 +1,84 @@
 import { expect, test } from 'claude-code/testing'
 
-import { EMPTY, addTurn, mood, shiftDay, streak } from '../hooks/pet.js'
+import { EMPTY, activityFor, mood, petSvg, recordLimit, shiftDay, SKINS, streak } from '../hooks/pet.js'
 
-const feed = (data = EMPTY, day: string, turns = 3) => {
-  let next = data
-  for (let i = 0; i < turns; i += 1) next = addTurn(next, day)
-  return next
-}
-
-test('streak counts days in a row and survives an open today', async () => {
+test('the streak counts days with the 5-hour limit used, and survives an open today', async () => {
   const today = '2026-11-30'
-  let data = feed(EMPTY, shiftDay(today, 2))
-  data = feed(data, shiftDay(today, 1))
+  let data = recordLimit(EMPTY, shiftDay(today, 2), 95)
+  data = recordLimit(data, shiftDay(today, 1), 81)
 
   expect(streak(data, today)).toBe(2)
   expect(mood(data, today)).toBe('hungry')
 
-  data = feed(data, today, 2)
+  data = recordLimit(data, today, 50)
   expect(streak(data, today)).toBe(2)
 
-  data = addTurn(data, today)
+  data = recordLimit(data, today, 30)
+  expect(data.limits[today]).toBe(50)
+
+  data = recordLimit(data, today, 80)
   expect(streak(data, today)).toBe(3)
   expect(data.best).toBe(3)
   expect(mood(data, today)).toBe('happy')
 })
 
-test('a missed day breaks the streak', async () => {
+test('a day under the goal breaks the streak', async () => {
   const today = '2026-11-30'
-  const data = feed(EMPTY, shiftDay(today, 3))
+  let data = recordLimit(EMPTY, shiftDay(today, 2), 90)
+  data = recordLimit(data, shiftDay(today, 1), 40)
 
   expect(streak(data, today)).toBe(0)
   expect(mood(data, today)).toBe('sad')
 })
 
-test('the pane shows the streak', async ($, on) => {
+test('tools map to what the crab does', async () => {
+  expect(activityFor('Edit', 'src/a.ts')).toBe('coding')
+  expect(activityFor('Bash')).toBe('coding')
+  expect(activityFor('Write', 'out/logo.png')).toBe('painting')
+  expect(activityFor('mcp__picsart__picsart_generate')).toBe('painting')
+  expect(activityFor('mcp__figma__generate_image')).toBe('painting')
+  expect(activityFor('Read')).toBe('thinking')
+})
+
+test('each activity draws its props', async () => {
+  const skin = SKINS[0]!
+  expect(petSvg(skin, 'happy', 100, false, 'thinking')).toContain('class="glasses"')
+  expect(petSvg(skin, 'happy', 100, false, 'thinking')).toContain('class="bubble"')
+  expect(petSvg(skin, 'happy', 100, false, 'coding')).toContain('class="laptop"')
+  expect(petSvg(skin, 'happy', 100, false, 'painting')).toContain('class="easel"')
+  expect(petSvg(skin, 'happy', 100, false, 'painting')).toContain('class="beret"')
+  expect(petSvg(skin, 'happy', 100, false, 'idle')).not.toContain('class="laptop"')
+})
+
+const desktopPane = {
+  plugin: 'crab-pet',
+  component: 'Pane',
+  requestId: 'crab-pet',
+  surface: 'desktop',
+  props: { title: 'Claude Pet', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+} as const
+
+test('the pane shows the limit streak and the live 5-hour window', async ($, on) => {
   on('command.register', () => ({ value: { command: 'pet' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
   on('clock.now', () => ({ value: Date.UTC(2026, 10, 30, 12) }))
+  on('session.usage', () => ({
+    value: {
+      startedAt: 0,
+      context: { window: 200000 },
+      rateLimits: [{ kind: 'five_hour', percentUsed: 42, resetsAt: '2026-11-30T15:00:00Z' }],
+    },
+  }))
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  const ui = await $.ui.mount({
-    plugin: 'crab-pet',
-    component: 'Pane',
-    requestId: 'crab-pet',
-    surface: 'desktop',
-    props: { title: 'Claude Pet', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
-  })
+  const ui = await $.ui.mount(desktopPane)
 
-  expect((await ui.find({ type: 'Text', text: /🔥 0 dni/ }))?.text).toContain('0 dni')
+  expect((await ui.find({ type: 'Text', text: /Seria limitów: 0 dni/ }))?.text).toContain('0 dni')
+  expect((await ui.find({ type: 'Text', text: /Limit 5h teraz: 42%/ }))?.text).toContain('42%')
   expect(await ui.find({ type: 'Text', text: /Garderoba/ })).toBeTruthy()
   await ui.unmount()
 })

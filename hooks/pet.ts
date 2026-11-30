@@ -1,9 +1,9 @@
-import type { PetData } from '../types'
+import type { Activity, PetData } from '../types'
 
-/** Finished turns that make a day count toward the streak. */
-export const TURNS_PER_DAY = 3
+/** Share of the 5-hour limit (in %) that makes a day count toward the streak. */
+export const LIMIT_GOAL = 80
 
-export const EMPTY: PetData = { days: {}, skin: 'classic', best: 0 }
+export const EMPTY: PetData = { limits: {}, skin: 'classic', best: 0 }
 
 export type Skin = { id: string; name: string; unlockAt: number; body: string; shade: string; extra: 'none' | 'glow' | 'rotors' }
 
@@ -37,9 +37,9 @@ export function shiftDay(key: string, n: number): string {
   return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) - n)).toISOString().slice(0, 10)
 }
 
-export const isDone = (data: PetData, key: string): boolean => (data.days[key] ?? 0) >= TURNS_PER_DAY
+export const isDone = (data: PetData, key: string): boolean => (data.limits[key] ?? 0) >= LIMIT_GOAL
 
-/** Days in a row that count, ending today, or yesterday while today is still open. */
+/** Days in a row with the 5-hour limit used, ending today, or yesterday while today is still open. */
 export function streak(data: PetData, today: string): number {
   let key = isDone(data, today) ? today : shiftDay(today, 1)
   let count = 0
@@ -60,15 +60,20 @@ export function mood(data: PetData, today: string): Mood {
   return streak(data, today) > 0 ? 'hungry' : 'sad'
 }
 
-/** One more finished turn today; keeps only the last 400 days. */
-export function addTurn(data: PetData, today: string): PetData {
-  const days = { ...data.days, [today]: (data.days[today] ?? 0) + 1 }
-  const kept = Object.fromEntries(
-    Object.entries(days)
+/** A reading of the 5-hour window today; keeps the day's highest, and only the last 400 days. */
+export function recordLimit(data: PetData, today: string, percent: number): PetData {
+  const value = Math.max(data.limits[today] ?? 0, Math.min(100, Math.max(0, percent)))
+
+  if (value === (data.limits[today] ?? 0) && today in data.limits) {
+    return data
+  }
+
+  const limits = Object.fromEntries(
+    Object.entries({ ...data.limits, [today]: value })
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .slice(-400),
   )
-  const next = { ...data, days: kept }
+  const next = { ...data, limits }
 
   return { ...next, best: Math.max(data.best, streak(next, today)) }
 }
@@ -80,35 +85,59 @@ export function nextSkin(data: PetData): Skin | undefined {
   return SKINS.find(skin => !isUnlocked(data, skin))
 }
 
-/** What the store held, made safe to read. */
+/** What the store held, made safe to read. The old turn counts (`days`) are dropped. */
 export function clean(value: unknown): PetData {
   if (typeof value !== 'object' || value === null) {
     return EMPTY
   }
 
   const raw = value as Partial<PetData>
-  const days: Record<string, number> = {}
+  const limits: Record<string, number> = {}
 
-  for (const [key, count] of Object.entries(raw.days ?? {})) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(key) && typeof count === 'number') {
-      days[key] = count
+  for (const [key, percent] of Object.entries(raw.limits ?? {})) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(key) && typeof percent === 'number') {
+      limits[key] = percent
     }
   }
 
   const skin = SKINS.some(s => s.id === raw.skin) ? (raw.skin as string) : 'classic'
 
-  return { days, skin, best: typeof raw.best === 'number' ? raw.best : 0 }
+  return { limits, skin, best: typeof raw.best === 'number' ? raw.best : 0 }
+}
+
+// ---- activity -----------------------------------------------------------
+
+const PAINT_TOOL = /(image|picsart_generate|generate_design|illustration|vector|paint|draw|shader|remove_bg|change_bg|enhance|canva)/i
+const CODE_TOOL = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell'])
+const PICTURE_FILE = /\.(png|jpe?g|gif|webp|svg)$/i
+
+/** What the crab does while `tool` runs; `path` is the file a Write or Edit touches. */
+export function activityFor(tool: string, path?: string): Activity {
+  if (PAINT_TOOL.test(tool) || (path !== undefined && PICTURE_FILE.test(path))) {
+    return 'painting'
+  }
+
+  return CODE_TOOL.has(tool) ? 'coding' : 'thinking'
+}
+
+export const ACTIVITY_TEXT: Record<Activity, string> = {
+  idle: '',
+  thinking: '🤔 Myśli…',
+  coding: '💻 Pisze kod…',
+  painting: '🎨 Maluje…',
 }
 
 // ---- drawing ------------------------------------------------------------
 
-function crabParts(skin: Skin, mood: Mood, isLocked: boolean): string {
+function crabParts(skin: Skin, mood: Mood, isLocked: boolean, activity: Activity): string {
   const body = isLocked ? '#1f2a1f' : skin.body
   const shade = isLocked ? '#161d16' : skin.shade
   const eye = isLocked ? '#161d16' : '#ffffff'
-  // Sad claws hang low; the others are raised.
-  const clawY = mood === 'sad' ? 3 : 1
-  const pupilY = mood === 'hungry' ? 5 : 4
+  // Sad claws hang low; the others are raised. At work they reach forward.
+  const clawY = activity === 'coding' || activity === 'painting' ? 2 : mood === 'sad' ? 3 : 1
+  const pupilY = activity === 'thinking' ? 3 : mood === 'hungry' ? 5 : 4
+  // Looking at the laptop or the easel, on the right.
+  const pupilX = activity === 'coding' || activity === 'painting' ? 0.4 : 0
   const rotors =
     skin.extra === 'rotors' && !isLocked
       ? `<g class="rotor"><rect x="-1" y="-1" width="4" height="0.6" fill="#d4dcd4"/></g>
@@ -121,11 +150,68 @@ function crabParts(skin: Skin, mood: Mood, isLocked: boolean): string {
   <g class="claw-r"><rect x="10" y="${clawY}" width="2" height="2" fill="${body}"/><rect x="10" y="${clawY + 2}" width="1" height="${4 - clawY - 1}" fill="${shade}"/></g>
   <rect x="2" y="3" width="8" height="4" fill="${body}"/>
   <rect x="4" y="2" width="1" height="1" fill="${body}"/><rect x="7" y="2" width="1" height="1" fill="${body}"/>
-  <rect x="4" y="${pupilY}" width="1" height="1" fill="${eye}"/><rect x="7" y="${pupilY}" width="1" height="1" fill="${eye}"/>
+  <rect x="${4 + pupilX}" y="${pupilY}" width="1" height="1" fill="${eye}"/><rect x="${7 + pupilX}" y="${pupilY}" width="1" height="1" fill="${eye}"/>
   <rect x="3" y="6" width="6" height="1" fill="${shade}"/>
   <g class="legs-a"><rect x="2" y="7" width="1" height="2" fill="${shade}"/><rect x="6" y="7" width="1" height="2" fill="${shade}"/></g>
   <g class="legs-b"><rect x="4" y="7" width="1" height="2" fill="${shade}"/><rect x="9" y="7" width="1" height="2" fill="${shade}"/></g>`
 }
+
+/** Glasses on the eyes; they move with the crab. */
+const GLASSES = `
+  <g class="glasses">
+    <rect x="3.3" y="2.3" width="2.4" height="2.4" rx="0.4" fill="#ffffff" fill-opacity="0.15" stroke="#1e293b" stroke-width="0.45"/>
+    <rect x="6.3" y="2.3" width="2.4" height="2.4" rx="0.4" fill="#ffffff" fill-opacity="0.15" stroke="#1e293b" stroke-width="0.45"/>
+    <rect x="5.7" y="3.2" width="0.6" height="0.4" fill="#1e293b"/>
+  </g>`
+
+/** A thought bubble with dots that light up in turn. */
+const BUBBLE = `
+  <circle cx="11.6" cy="0.6" r="0.45" fill="#e2e8f0"/>
+  <circle cx="12.8" cy="-0.9" r="0.7" fill="#e2e8f0"/>
+  <g class="bubble">
+    <ellipse cx="16" cy="-3.6" rx="3.6" ry="2.2" fill="#e2e8f0"/>
+    <circle class="dot d1" cx="14.6" cy="-3.6" r="0.5" fill="#334155"/>
+    <circle class="dot d2" cx="16" cy="-3.6" r="0.5" fill="#334155"/>
+    <circle class="dot d3" cx="17.4" cy="-3.6" r="0.5" fill="#334155"/>
+  </g>`
+
+/** A laptop on the right with lines of code typing themselves out. */
+const LAPTOP = `
+  <g class="laptop">
+    <rect x="12.2" y="1.6" width="6.4" height="4.6" rx="0.4" fill="#475569"/>
+    <rect x="12.7" y="2.1" width="5.4" height="3.6" fill="#0f172a"/>
+    <rect class="code c1" x="13.1" y="2.6" width="3.2" height="0.45" fill="#22c55e"/>
+    <rect class="code c2" x="13.6" y="3.4" width="3.8" height="0.45" fill="#38bdf8"/>
+    <rect class="code c3" x="13.6" y="4.2" width="2.4" height="0.45" fill="#f472b6"/>
+    <rect class="code c4" x="13.1" y="5.0" width="3.0" height="0.45" fill="#22c55e"/>
+    <rect x="11.6" y="6.2" width="7.6" height="0.8" rx="0.3" fill="#94a3b8"/>
+  </g>`
+
+/** A painter's beret on the head. */
+const BERET = `
+  <g class="beret">
+    <ellipse cx="6" cy="1.7" rx="3.2" ry="0.9" fill="#dc2626"/>
+    <rect x="5.8" y="0.4" width="0.4" height="0.7" fill="#dc2626"/>
+  </g>`
+
+/** An easel on the right and a brush painting strokes onto it. */
+const EASEL = `
+  <g class="easel">
+    <rect x="13.4" y="5.5" width="0.5" height="3.6" fill="#92400e" transform="rotate(10 13.6 5.5)"/>
+    <rect x="18.1" y="5.5" width="0.5" height="3.6" fill="#92400e" transform="rotate(-10 18.3 5.5)"/>
+    <rect x="12.6" y="-1.2" width="6.8" height="6.4" fill="#f8fafc" stroke="#92400e" stroke-width="0.4"/>
+    <path class="stroke s1" d="M13.6 3.8 Q15 1 16.4 3 T19 0.6" fill="none" stroke="#f59e0b" stroke-width="0.7" stroke-linecap="round" pathLength="10"/>
+    <path class="stroke s2" d="M13.8 0.4 Q15.6 -0.6 17 1.2" fill="none" stroke="#3b82f6" stroke-width="0.7" stroke-linecap="round" pathLength="10"/>
+    <circle class="stroke s3" cx="17.6" cy="3.2" r="0.9" fill="none" stroke="#22c55e" stroke-width="0.7" pathLength="10"/>
+  </g>
+  <g class="brush">
+    <rect x="11" y="1.4" width="2.6" height="0.4" fill="#a16207" transform="rotate(-25 11 1.6)"/>
+    <rect x="13.2" y="0.2" width="0.8" height="0.6" fill="#f59e0b" transform="rotate(-25 13.2 0.5)"/>
+  </g>`
+
+/** Props the crab wears (drawn inside it) and props beside it. */
+const WORN: Record<Activity, string> = { idle: '', thinking: GLASSES, coding: '', painting: BERET }
+const STAGE: Record<Activity, string> = { idle: '', thinking: BUBBLE, coding: LAPTOP, painting: EASEL }
 
 const MOTION: Record<Mood, string> = {
   happy: `
@@ -139,28 +225,64 @@ const MOTION: Record<Mood, string> = {
   sad: '',
 }
 
-/** The pet, `size` pixels wide. A locked skin draws as a dark shape, still. */
-export function petSvg(skin: Skin, mood: Mood, size: number, isLocked = false): string {
+const ACTIVITY_MOTION: Record<Exclude<Activity, 'idle'>, string> = {
+  thinking: `
+  .crab { animation: ponder 3s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+  .claw-r { transform: rotate(-30deg); }
+  .bubble { animation: float 3s ease-in-out infinite; }
+  .dot { opacity: 0.25; animation: blink 1.5s ease-in-out infinite; }
+  .d2 { animation-delay: 0.3s; } .d3 { animation-delay: 0.6s; }`,
+  coding: `
+  .claw-l { animation: tap 0.3s steps(1) infinite; }
+  .claw-r { animation: tap 0.3s steps(1) infinite 0.15s; }
+  .code { transform-box: fill-box; transform-origin: 0 50%; animation: type 2.4s steps(6) infinite; }
+  .c2 { animation-delay: 0.6s; } .c3 { animation-delay: 1.2s; } .c4 { animation-delay: 1.8s; }`,
+  painting: `
+  .brush, .claw-r { transform-box: view-box; transform-origin: 11px 3px; animation: dab 0.9s ease-in-out infinite; }
+  .stroke { stroke-dasharray: 10; stroke-dashoffset: 10; animation: draw 3.6s ease-in-out infinite; }
+  .s2 { animation-delay: 1.2s; } .s3 { animation-delay: 2.4s; }
+  .beret { transform-box: fill-box; transform-origin: 50% 100%; animation: tilt 1.8s ease-in-out infinite; }`,
+}
+
+/**
+ * The pet, `size` pixels wide. A locked skin draws as a dark shape, still.
+ * With an `activity` the picture widens to hold its props (bubble, laptop, easel).
+ */
+export function petSvg(skin: Skin, mood: Mood, size: number, isLocked = false, activity?: Activity): string {
   const glow =
     skin.extra === 'glow' && !isLocked
       ? `<defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="0.5" flood-color="${skin.body}"/></filter></defs>`
       : ''
-  const height = Math.round((size * 12) / 14)
+  const doing = isLocked ? 'idle' : (activity ?? 'idle')
+  // The stage view keeps one size for every activity, so the crab does not jump.
+  const [vx, vy, vw, vh] = activity === undefined ? [-1, -2, 14, 12] : [-2, -6.5, 23, 16]
+  const height = Math.round((size * vh) / vw)
+  const motion = isLocked ? '' : doing === 'idle' ? MOTION[mood] : ACTIVITY_MOTION[doing]
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -2 14 12" width="${size}" height="${height}" shape-rendering="crispEdges">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vx} ${vy} ${vw} ${vh}" width="${size}" height="${height}" shape-rendering="crispEdges">
 ${glow}
 <style>
   .claw-l, .claw-r, .rotor { transform-box: fill-box; transform-origin: 50% 100%; }
   .rotor { transform-origin: 50% 50%; animation: spin 0.25s linear infinite; }
+  ellipse, circle, path, .glasses rect { shape-rendering: geometricPrecision; }
   @keyframes spin { 0% { transform: scaleX(1); } 50% { transform: scaleX(0.2); } 100% { transform: scaleX(1); } }
   @keyframes wave-l { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-20deg); } }
   @keyframes wave-r { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(20deg); } }
   @keyframes step { 0% { transform: translateY(0); } 50% { transform: translateY(-0.5px); } }
   @keyframes hop { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.8px); } }
   @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(0.4px); } }
-  ${isLocked ? '' : MOTION[mood]}
+  @keyframes ponder { 0%, 100% { transform: rotate(0deg); } 30% { transform: rotate(-4deg); } 70% { transform: rotate(3deg); } }
+  @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.5px); } }
+  @keyframes blink { 0%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+  @keyframes tap { 0% { transform: translateY(0); } 50% { transform: translateY(0.6px); } }
+  @keyframes type { 0% { transform: scaleX(0); } 70%, 100% { transform: scaleX(1); } }
+  @keyframes dab { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-14deg); } }
+  @keyframes draw { 0% { stroke-dashoffset: 10; } 40%, 85% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 10; } }
+  @keyframes tilt { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+  ${motion}
 </style>
-<g class="crab"${glow ? ' filter="url(#glow)"' : ''}>${crabParts(skin, mood, isLocked)}</g>
+<g class="crab"${glow ? ' filter="url(#glow)"' : ''}>${crabParts(skin, mood, isLocked, doing)}${WORN[doing]}</g>
+${STAGE[doing]}
 </svg>`
 }
 
@@ -170,8 +292,8 @@ export function calendarSvg(data: PetData, today: string): string {
 
   for (let i = 0; i < 30; i += 1) {
     const key = shiftDay(today, 29 - i)
-    const count = data.days[key] ?? 0
-    const fill = count >= TURNS_PER_DAY ? '#22c55e' : count > 0 ? '#14532d' : '#1a1f1a'
+    const percent = data.limits[key] ?? 0
+    const fill = percent >= LIMIT_GOAL ? '#22c55e' : percent >= 40 ? '#15803d' : percent > 0 ? '#14532d' : '#1a1f1a'
     const x = (i % 15) * 18
     const y = Math.floor(i / 15) * 18
     const edge = key === today ? ' stroke="#ffffff" stroke-width="1.5"' : ''
@@ -181,9 +303,10 @@ export function calendarSvg(data: PetData, today: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 36" width="270" height="36">${cells.join('')}</svg>`
 }
 
-/** A thin green bar, `value` of `max`. */
-export function barSvg(value: number, max: number): string {
+/** A thin green bar, `value` of `max`, with an optional goal mark. */
+export function barSvg(value: number, max: number, goal?: number): string {
   const width = max > 0 ? Math.round((Math.min(value, max) / max) * 270) : 0
+  const mark = goal !== undefined && max > 0 ? `<rect x="${Math.round((goal / max) * 270) - 1}" y="0" width="2" height="8" fill="#ffffff" fill-opacity="0.7"/>` : ''
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 8" width="270" height="8"><rect width="270" height="8" rx="4" fill="#1a1f1a"/><rect width="${width}" height="8" rx="4" fill="#22c55e"/></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 8" width="270" height="8"><rect width="270" height="8" rx="4" fill="#1a1f1a"/><rect width="${width}" height="8" rx="4" fill="#22c55e"/>${mark}</svg>`
 }

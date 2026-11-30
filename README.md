@@ -2,8 +2,15 @@
 
 Mod do aplikacji Claude (Code tab): zielony krab obok czatu, który rośnie razem z Twoją codzienną serią.
 
-- Dzień liczy się do serii po **3 zakończonych turach** (strefa czasowa Europe/Warsaw).
-- Nastrój kraba: **happy** (dziś zaliczone), **hungry** (seria trwa, dziś jeszcze nie), **sad** (brak serii).
+- **Seria limitów:** dzień liczy się do serii, gdy zużyjesz co najmniej **80% limitu 5h** (okno `five_hour` z `rateLimits` silnika, strefa Europe/Warsaw). Działa tylko na subskrypcji.
+- Panel pokazuje limit 5h na żywo (z godziną resetu), dzisiejszy rekord i kalendarz 30 dni.
+- Nastrój kraba: **happy** (dziś limit wyciśnięty), **hungry** (seria trwa, dziś jeszcze nie), **sad** (brak serii).
+- **Animacje pracy Claude'a:**
+  | Co robi Claude | Krab |
+  |---|---|
+  | myśli (początek tury, czytanie, szukanie) | okulary + dymek z mrugającymi kropkami 🤔 |
+  | pisze kod (Edit, Write, Bash, PowerShell…) | stuka w laptopa, kod sam się pisze 💻 |
+  | generuje grafikę (narzędzia image/Picsart/Figma/Canva, zapis .png/.svg) | beret, sztaluga i pędzel 🎨 |
 - Skórki odblokowywane serią:
   | Skórka | Seria |
   |---|---|
@@ -17,9 +24,9 @@ Mod do aplikacji Claude (Code tab): zielony krab obok czatu, który rośnie raze
 .claude-plugin/plugin.json   manifest moda
 hooks/hooks.json             rejestruje moduł
 hooks/register.tsx           panel / UI kraba
-hooks/pet.ts                 logika serii, nastroju i skórek
+hooks/pet.ts                 logika serii, nastroju, skórek i rysunki animacji
 tests/pet.test.tsx           testy
-types/index.d.ts             typ danych PetData
+types/index.d.ts             typy PetData, Activity, LimitWindow
 ```
 
 ## Instalacja
