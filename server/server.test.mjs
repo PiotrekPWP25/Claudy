@@ -55,3 +55,9 @@ test('bad input and a wrong token are refused', async t => {
   assert.equal((await post(score('aaaaaaaa', 'Ola', { [today]: 1 }))).status, 200)
   assert.equal((await fetch(`${base}/health`)).status, 200)
 })
+
+test('schema.sql is the schema the server creates', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { SCHEMA } = await import('./server.mjs')
+  assert.equal(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n'), SCHEMA)
+})

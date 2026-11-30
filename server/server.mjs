@@ -23,15 +23,24 @@ export function shift(key, n) {
   return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10)
 }
 
+/** The database's one table; the same text is in schema.sql. */
+export const SCHEMA = `CREATE TABLE IF NOT EXISTS scores (
+  grp        TEXT    NOT NULL,           -- kod grupy
+  id         TEXT    NOT NULL,           -- losowe id komputera (hex)
+  nick       TEXT    NOT NULL,
+  day        TEXT    NOT NULL,           -- YYYY-MM-DD (Europe/Warsaw)
+  tokens     INTEGER NOT NULL DEFAULT 0, -- input + output tego dnia
+  streak     INTEGER,                    -- seria limitów 5h (tylko w wierszu z dzisiejszym dniem)
+  best       INTEGER,                    -- rekord serii
+  updated_at TEXT    NOT NULL,
+  PRIMARY KEY (grp, id, day)
+);
+`
+
+/** Opens the database file, creating it and the table when they are missing. */
 export function openDb(file) {
   const db = new DatabaseSync(file)
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS scores (
-      grp TEXT NOT NULL, id TEXT NOT NULL, nick TEXT NOT NULL, day TEXT NOT NULL,
-      tokens INTEGER NOT NULL DEFAULT 0, streak INTEGER, best INTEGER, updated_at TEXT NOT NULL,
-      PRIMARY KEY (grp, id, day)
-    );`)
+  db.exec(`PRAGMA journal_mode = WAL;\n${SCHEMA}`)
   return db
 }
 
@@ -206,7 +215,12 @@ export function makeServer({ db, token }) {
   })
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href && process.argv.includes('--init')) {
+  // `node server.mjs --init`: only create the database file and its table, then exit.
+  const file = process.env.CRAB_DB ?? 'crab.db'
+  openDb(file).close()
+  console.log(`🦀 baza gotowa: ${file}`)
+} else if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const port = Number(process.env.PORT ?? 8787)
   const server = makeServer({ db: openDb(process.env.CRAB_DB ?? 'crab.db'), token: process.env.CRAB_TOKEN || undefined })
   server.listen(port, () => console.log(`🦀 crab-pet ranking na :${port}${process.env.CRAB_TOKEN ? ' (z tokenem)' : ''}`))

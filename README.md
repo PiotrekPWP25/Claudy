@@ -59,6 +59,9 @@ i porównuje je ze znajomymi razem z serią limitów 5h: zakładki **Dziś** i *
 
 **Serwer** (`server/`, hostuje jedna osoba z grupy):
 - `node server/server.mjs` (Node 22.13+) albo `docker compose up -d` w `server/`. Port `PORT` (8787), baza `CRAB_DB` (`crab.db`).
+- **Baza tworzy się sama** przy pierwszym starcie (plik SQLite `crab.db` w folderze, z którego odpalasz; w Dockerze w wolumenie `/data`).
+  Żeby założyć ją wcześniej bez startu serwera: `node server.mjs --init` (albo `CRAB_DB=/sciezka/crab.db node server.mjs --init`).
+  Schemat tabeli jest też w `server/schema.sql` (np. `sqlite3 crab.db < schema.sql`). Pliku bazy nie ma w repo — to dane, nie kod.
 - Opcjonalnie `CRAB_TOKEN=…`: wtedy serwer wymaga tokenu, a zaproszenie ma postać `https://serwer#grupa#token`.
 - Wystaw go przez HTTPS za reverse proxy (np. Caddy: `ranking.example.com { reverse_proxy localhost:8787 }`).
   Może siedzieć pod podścieżką (`https://example.com/crab`), byle proxy przekazywało `/score`, `/board`, `/health`.
