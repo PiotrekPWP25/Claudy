@@ -9,22 +9,22 @@ Za serię odblokowujesz skiny, a w rankingu widać, kto spalił więcej tokenów
 
 **1. Instalacja (raz)**
 
-Mac / Linux:
+W terminalu, w sesji `claude`, wpisz:
 
-```bash
-git clone https://github.com/PiotrekPWP25/Claudy.git ~/.claude/mods/crab-pet
+```
+/plugin install crab-pet --marketplace PiotrekPWP25/Claudy
 ```
 
-Windows (PowerShell):
+Na pytanie `Add marketplace?` odpowiedz `y`, potem wybierz zakres **user** (Enter).
+Albo z powłoki, bez wchodzenia do `claude`:
 
-```powershell
-git clone https://github.com/PiotrekPWP25/Claudy.git "$HOME\.claude\mods\crab-pet"
+```
+claude plugin install crab-pet --marketplace PiotrekPWP25/Claudy
 ```
 
-Bez gita: pobierz ZIP (zielony przycisk *Code → Download ZIP*) i rozpakuj tak, żeby powstał folder `~/.claude/mods/crab-pet` z plikami w środku.
-⚠️ Folder musi się nazywać dokładnie `crab-pet`.
+W aplikacji desktopowej (tam `/plugin` nie działa): **+** obok pola wiadomości → **Plugins** → **Add marketplace** → `PiotrekPWP25/Claudy` → **Add plugin**.
 
-**2. Uruchom Claude Code od nowa** (aplikację albo `claude` w terminalu).
+**2. Otwórz nową sesję** Claude Code (aplikacja albo `claude` w terminalu). Krab zainstalowany w zakresie *user* działa w każdej kolejnej sesji.
 
 **3. Komendy**
 
@@ -38,7 +38,7 @@ Bez gita: pobierz ZIP (zielony przycisk *Code → Download ZIP*) i rozpakuj tak,
 
 Do rankingu idą tylko nick, tokeny i seria, nic więcej.
 
-**Aktualizacja:** `git -C ~/.claude/mods/crab-pet pull` i restart Claude Code.
+**Aktualizacja:** `claude plugin update crab-pet`, potem `/reload-plugins` w sesji (albo nowa sesja).
 
 Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5h.
 
@@ -121,23 +121,24 @@ Dwa komputery jednej osoby to dwa wiersze (różne id). Zwykły `http://` dział
 
 ## Instalacja
 
-Mac / Linux:
+Repo jest marketplace'em Claude Code (`.claude-plugin/marketplace.json`). W sesji `claude` w terminalu:
 
-```bash
-git clone https://github.com/PiotrekPWP25/Claudy.git ~/.claude/mods/crab-pet
+```
+/plugin install crab-pet --marketplace PiotrekPWP25/Claudy
 ```
 
-Windows (PowerShell):
+Odpowiedz `y` na `Add marketplace?` i wybierz zakres **user**. Z powłoki to samo robi
+`claude plugin install crab-pet --marketplace PiotrekPWP25/Claudy`, a w aplikacji desktopowej:
+**+** obok pola wiadomości → **Plugins** → **Add marketplace** (`PiotrekPWP25/Claudy`) → **Add plugin**.
+Potem w nowej sesji wpisz `/pet`.
 
-```powershell
-git clone https://github.com/PiotrekPWP25/Claudy.git "$HOME\.claude\mods\crab-pet"
-```
+Nazwa pluginu to `crab-pet` (pod nią Claude Code trzyma serię i rekord) — nie zmieniaj jej w `plugin.json`.
+Aktualizacja: `claude plugin update crab-pet` i `/reload-plugins` (albo nowa sesja).
 
-Potem uruchom Claude Code od nowa (aplikację albo `claude` w terminalu) i wpisz `/pet`.
-Folder moda nazywa się `crab-pet` (to wewnętrzna nazwa, pod którą Claude Code trzyma serię i rekord) — nie zmieniaj go.
-Aktualizacja: `git -C ~/.claude/mods/crab-pet pull` i restart sesji.
-
-Bez gita: pobierz ZIP z GitHuba i rozpakuj tak, żeby `~/.claude/mods/crab-pet/.claude-plugin/plugin.json` istniał.
+**Praca nad kodem kraba:** sklonuj repo gdziekolwiek i wskaż folder w `~/.claude/settings.json`
+(blok `env`, np. `"CLAUDE_CODE_PLUGIN_DIRS": "C:\\Users\\ja\\.claude\\mods\\crab-pet"`) albo uruchom
+`claude --plugin-dir <folder>`. Sam folder `~/.claude/mods` nie jest wczytywany automatycznie.
+Nie instaluj wtedy równocześnie wersji z marketplace'u, bo krab załaduje się dwa razy.
 
 ## Synchronizacja
 

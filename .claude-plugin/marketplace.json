@@ -1,0 +1,5 @@
+{
+  "name": "claudy",
+  "owner": { "name": "PiotrekPWP25" },
+  "plugins": [{ "name": "crab-pet", "source": "./" }]
+}
