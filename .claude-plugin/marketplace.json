@@ -1,5 +1,11 @@
 {
   "name": "claudy",
   "owner": { "name": "PiotrekPWP25" },
-  "plugins": [{ "name": "crab-pet", "source": "./" }]
+  "plugins": [
+    {
+      "name": "crab-pet",
+      "source": "./",
+      "description": "Claudy: krab obok czatu, który rośnie z Twoją serią limitów 5h i ściga się ze znajomymi na tokeny"
+    }
+  ]
 }

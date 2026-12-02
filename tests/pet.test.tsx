@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
+  ACHIEVEMENTS,
   EMPTY,
   activityFor,
   addTokens,
@@ -9,15 +10,21 @@ import {
   dayTokens,
   formatTokens,
   isUnlocked,
+  mergeDevices,
   mood,
+  newAchievements,
   parseBoard,
+  parseDevices,
   parseFriends,
+  parseSync,
   petSvg,
+  reactionFor,
   recentTokens,
   recordLimit,
   shiftDay,
   SKINS,
   streak,
+  streakInfo,
   weekTokens,
 } from '../hooks/pet.js'
 import { COLUMNS, ROWS, crabCells } from '../hooks/pixel.js'
@@ -373,4 +380,201 @@ test('/pet okno writes the page and state and starts a browser window', async ($
   // Whatever system runs the test: the first command opens the page, as an app window or in the browser.
   expect(spawned.length).toBe(1)
   expect(spawned[0]?.some(a => a.includes('file:///') && a.endsWith('/window/crab.html'))).toBe(true)
+})
+
+/** A history with the limit used on each of the given days before `today` (0 = today). */
+const history = (today: string, done: number[], missed: number[] = []) => {
+  const limits: Record<string, number> = {}
+
+  for (const n of done) {
+    limits[shiftDay(today, n)] = 90
+  }
+
+  for (const n of missed) {
+    limits[shiftDay(today, n)] = 10
+  }
+
+  return { ...EMPTY, limits }
+}
+
+test('a freeze earned by 7 days saves one missed day; two in a row end the streak', async () => {
+  const today = '2026-12-10'
+  // Days 10..4 done (7 days → 1 freeze), day 3 missed, days 2 and 1 done; today open.
+  const saved = history(today, [10, 9, 8, 7, 6, 5, 4, 2, 1], [3])
+  const info = streakInfo(saved, today)
+
+  expect(info.streak).toBe(9)
+  expect(info.frozen).toEqual([shiftDay(today, 3)])
+  expect(info.freezes).toBe(0)
+  expect(mood(saved, today)).toBe('hungry')
+
+  // Only 6 days before the miss: no freeze, the streak starts again after it.
+  expect(streak(history(today, [9, 8, 7, 6, 5, 4, 2, 1], [3]), today)).toBe(2)
+
+  // Two missed days in a row break even with a freeze in hand.
+  expect(streak(history(today, [10, 9, 8, 7, 6, 5, 4, 1]), today)).toBe(1)
+
+  // At most two freezes, however long the streak.
+  const long = history(today, Array.from({ length: 30 }, (_, i) => i + 1))
+  expect(streakInfo(long, today).freezes).toBe(2)
+  expect(streakInfo(long, today).streak).toBe(30)
+
+  // A missed yesterday is frozen at once; the open today does not break the streak.
+  const yesterdayMissed = history(today, [9, 8, 7, 6, 5, 4, 3, 2])
+  expect(streakInfo(yesterdayMissed, today).frozen).toEqual([shiftDay(today, 1)])
+  expect(streak(yesterdayMissed, today)).toBe(8)
+})
+
+test('merging computers takes the highest limit, adds tokens and keeps one record', async () => {
+  const today = '2026-12-10'
+  const own = { ...addTokens(history(today, [2, 1]), today, usage(100, 0)), best: 2, skin: 'neon' }
+  const laptop = {
+    personId: 'cafecafecafecafe',
+    limits: { [shiftDay(today, 3)]: 85, [shiftDay(today, 1)]: 50, [today]: 95 },
+    tokens: { [today]: { used: 40, cache: 1 } },
+    best: 1,
+    earned: { 'seria-3': shiftDay(today, 5) },
+  }
+  const merged = mergeDevices(own, { aaaa1111: laptop }, today)
+
+  expect(merged.limits[shiftDay(today, 1)]).toBe(90)
+  expect(merged.limits[today]).toBe(95)
+  expect(dayTokens(merged, today)).toBe(140)
+  expect(streak(merged, today)).toBe(4)
+  expect(merged.best).toBe(4)
+  expect(merged.skin).toBe('neon')
+  expect(merged.earned?.['seria-3']).toBe(shiftDay(today, 5))
+  // Without other computers nothing changes.
+  expect(mergeDevices(own, {}, today)).toBe(own)
+
+  // The server's answer loses this computer's own entry and anything malformed.
+  const remote = parseDevices(JSON.stringify({ devices: { self0000: laptop, aaaa1111: laptop, bad00000: { limits: {} } } }), 'self0000')
+  expect(Object.keys(remote)).toEqual(['aaaa1111'])
+})
+
+test('/pet-sync arguments', async () => {
+  const key = 'ab'.repeat(16)
+  expect(parseSync('kod')).toEqual({ kind: 'code' })
+  expect(parseSync('kod https://crab.example.com#tok')).toEqual({ kind: 'code', url: 'https://crab.example.com', token: 'tok' })
+  expect(parseSync(`dołącz https://crab.example.com/#${key}`)).toEqual({ kind: 'join', url: 'https://crab.example.com', key })
+  expect(parseSync(`dolacz https://crab.example.com#${key}#tok`).kind).toBe('join')
+  expect(parseSync('dolacz https://crab.example.com#short').kind).toBe('error')
+  expect(parseSync(`dolacz http://evil.example#${key}`).kind).toBe('error')
+  expect(parseSync('wyjdź').kind).toBe('leave')
+  expect(parseSync('').kind).toBe('status')
+})
+
+test('achievements are earned once, from the merged data', async () => {
+  const today = '2026-12-10'
+  const data = addTokens(history(today, [3, 2, 1, 0]), today, usage(150_000, 0))
+  const context = { today, isFirstToday: false, devices: 1, pets: 0 }
+  const ids = newAchievements({ ...data, best: 4 }, context).map(a => a.id)
+
+  expect(ids).toEqual(['pierwszy-dzien', 'seria-3', 'tokeny-100k'])
+  expect(newAchievements({ ...data, best: 4, earned: { 'seria-3': today } }, context).map(a => a.id)).not.toContain('seria-3')
+  expect(newAchievements(EMPTY, { ...context, devices: 2, pets: 10, isFirstToday: true }).map(a => a.id)).toEqual([
+    'krol-dnia',
+    'dwa-komputery',
+    'glaskanie',
+  ])
+  expect(new Set(ACHIEVEMENTS.map(a => a.id)).size).toBe(ACHIEVEMENTS.length)
+  expect(clean({ ...EMPTY, earned: { 'seria-3': today, 'ZŁE': today, x: 'wczoraj' }, pets: 3 })).toEqual({
+    ...EMPTY,
+    earned: { 'seria-3': today },
+    pets: 3,
+  })
+})
+
+test('the crab reacts to errors, commits and passing tests, and draws each reaction', async () => {
+  expect(reactionFor('Edit', undefined, true)).toBe('oops')
+  expect(reactionFor('Bash', 'git commit -m "x"', false)).toBe('party')
+  expect(reactionFor('PowerShell', 'git -C repo commit -m x', false)).toBe('party')
+  expect(reactionFor('Bash', 'npx pytest -q', false)).toBe('party')
+  expect(reactionFor('Bash', 'git status', false)).toBe('none')
+  expect(reactionFor('Read', undefined, false)).toBe('none')
+
+  const skin = SKINS[0]!
+  expect(petSvg(skin, 'happy', 100, false, 'idle', 'oops')).toContain('class="sweat"')
+  expect(petSvg(skin, 'happy', 100, false, 'coding', 'party')).toContain('class="confetti"')
+  expect(petSvg(skin, 'happy', 100, false, 'idle', 'love')).toContain('class="hearts"')
+  expect(petSvg(skin, 'happy', 100, true, 'idle', 'love')).not.toContain('class="hearts"')
+
+  const pictures = new Set((['none', 'oops', 'party', 'love'] as const).map(r => crabCells(skin, 'happy', 'idle', 2, r)))
+  expect(pictures.size).toBe(4)
+})
+
+test('/pet-sync joins another computer: one streak, one leaderboard row', async ($, on) => {
+  const store = new Map<string, unknown>()
+  const server = new Map<string, unknown>()
+  const sent: { url: string; method?: string; body?: string }[] = []
+  const now = Date.UTC(2026, 11, 10, 12)
+  const today = '2026-12-10'
+  const key = 'ab'.repeat(16)
+
+  on('command.register', () => ({ value: { command: 'pet' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('store.get', (_, e) => ({ value: store.get(e.key) }))
+  on('store.set', (_, e) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('clock.now', () => ({ value: now }))
+  on('clock.sleep', () => ({ value: undefined }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000 }, rateLimits: [] } }))
+  on('http.fetch', (_, e) => {
+    const method = e.init?.method ?? 'GET'
+    sent.push({ url: e.url, method, body: typeof e.init?.body === 'string' ? e.init.body : undefined })
+    const sync = /\/sync\/([0-9a-f]+)(?:\/([0-9a-f]+))?$/.exec(e.url)
+    let text = '{"ok":true}'
+
+    if (sync && method === 'PUT') {
+      server.set(sync[2]!, JSON.parse(String(e.init?.body)))
+    } else if (sync) {
+      text = JSON.stringify({ devices: Object.fromEntries(server) })
+    } else if (e.url.includes('/board')) {
+      text = JSON.stringify({ today: [], week: [] })
+    }
+
+    return { value: { status: 200, ok: true, headers: {}, text } }
+  })
+
+  // The PC already uploaded: 3 days in a row, and today's tokens.
+  server.set('1111111111111111', {
+    personId: 'cafecafecafecafe',
+    nick: 'Piotrek',
+    limits: { [shiftDay(today, 3)]: 90, [shiftDay(today, 2)]: 95, [shiftDay(today, 1)]: 88 },
+    tokens: { [today]: { used: 1000, cache: 0 } },
+    best: 3,
+    earned: {},
+  })
+  // This laptop has its own leaderboard membership and today's limit done.
+  store.set('pet-v2', { ...addTokens(EMPTY, today, usage(500, 0)), limits: { [today]: 85 } })
+  store.set('friends-v1', { url: 'https://crab.example.com', group: 'kraby', nick: 'Piotrek', id: '0000aaaa0000aaaa' })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const reply = await $.command.run({ command: 'pet-sync', args: `dolacz https://crab.example.com#${key}` } as Parameters<typeof $.command.run>[0])
+
+  expect(reply.text).toContain('Wspólna seria: 4 dni')
+  expect((store.get('friends-v1') as { id: string }).id).toBe('cafecafecafecafe')
+  expect((store.get('sync-v1') as { key: string }).key).toBe(key)
+
+  // This laptop uploaded its own history under the shared person id…
+  const later = (globalThis as unknown as { setTimeout: (f: () => void, ms: number) => void }).setTimeout
+  await new Promise<void>(resolve => later(resolve, 50))
+  const mine = [...server.entries()].find(([id]) => id !== '1111111111111111')
+  expect((mine?.[1] as { personId: string }).personId).toBe('cafecafecafecafe')
+  expect((mine?.[1] as { tokens: Record<string, { used: number }> }).tokens[today]?.used).toBe(500)
+
+  // …and the leaderboard got the two computers' tokens as one row.
+  const score = sent.find(r => r.url.endsWith('/score'))
+  expect(JSON.parse(score?.body ?? '{}')).toMatchObject({ id: 'cafecafecafecafe', streak: 4 })
+  expect((JSON.parse(score?.body ?? '{}') as { days: Record<string, number> }).days[today]).toBe(1500)
+
+  const ui = await $.ui.mount(desktopPane)
+  expect(await ui.find({ type: 'Text', text: /Seria limitów: 4 dni/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Wspólna seria z 2 komputerów/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Osiągnięcia \d+\/\d+/ })).toBeTruthy()
+  await ui.unmount()
 })

@@ -2,6 +2,8 @@
 //
 //   POST /score  { group, id, nick, today, days: { "YYYY-MM-DD": tokeny }, streak, best }
 //   GET  /board?group=X&today=YYYY-MM-DD  →  { today: [...], week: [...] }  (wiersz: { id, nick, tokens, streak, best })
+//   PUT  /sync/<klucz>/<urządzenie>  { limits, tokens, best, personId, nick?, earned? }  (seria jednej osoby na wielu komputerach)
+//   GET  /sync/<klucz>  →  { devices: { <urządzenie>: dane } }
 //   GET  /health →  { ok: true }
 //
 // Zmienne: PORT (8787), CLAUDY_DB (./claudy.db, ":memory:" w testach), CLAUDY_TOKEN (opcjonalny: wymagany Bearer).
@@ -13,6 +15,9 @@ import { pathToFileURL } from 'node:url'
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const ID = /^[0-9a-f]{8,32}$/
 const MAX_BODY = 8 * 1024
+const MAX_SYNC_BODY = 64 * 1024
+const SYNC_KEY = /^[0-9a-f]{32}$/
+const MAX_SYNC_DAYS = 400
 const RATE_PER_MIN = 30
 
 const count = value => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), 1e12) : 0)
@@ -34,6 +39,14 @@ export const SCHEMA = `CREATE TABLE IF NOT EXISTS scores (
   best       INTEGER,                    -- rekord serii
   updated_at TEXT    NOT NULL,
   PRIMARY KEY (grp, id, day)
+);
+
+CREATE TABLE IF NOT EXISTS devices (
+  key        TEXT NOT NULL,              -- osobisty klucz synchronizacji (32 znaki hex)
+  device     TEXT NOT NULL,              -- losowe id komputera (hex)
+  data       TEXT NOT NULL,              -- JSON: limity, tokeny, rekord, osiągnięcia tego komputera
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (key, device)
 );
 `
 
@@ -96,6 +109,85 @@ export function saveScore(db, body) {
   }
 
   return undefined
+}
+
+/** Keeps only well-formed days from a { "YYYY-MM-DD": value } map, newest MAX_SYNC_DAYS. */
+function days(map, value) {
+  if (typeof map !== 'object' || map === null || Array.isArray(map)) {
+    return {}
+  }
+
+  const out = {}
+  const keys = Object.keys(map).filter(k => DAY.test(k)).sort().slice(-MAX_SYNC_DAYS)
+
+  for (const k of keys) {
+    const v = value(map[k])
+
+    if (v !== undefined) {
+      out[k] = v
+    }
+  }
+
+  return out
+}
+
+/** The cleaned copy of one device's upload, or an error text. */
+export function cleanDevice(body) {
+  if (typeof body !== 'object' || body === null) {
+    return 'zły JSON'
+  }
+
+  const personId = typeof body.personId === 'string' && ID.test(body.personId) ? body.personId : ''
+
+  if (!personId) {
+    return 'brak personId'
+  }
+
+  const data = {
+    personId,
+    limits: days(body.limits, v => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : undefined)),
+    tokens: days(body.tokens, v =>
+      typeof v === 'object' && v !== null ? { used: count(v.used), cache: count(v.cache) } : undefined,
+    ),
+    earned: Object.fromEntries(
+      Object.entries(typeof body.earned === 'object' && body.earned !== null ? body.earned : {})
+        .filter(([id, day]) => /^[a-z0-9-]{1,30}$/.test(id) && typeof day === 'string' && DAY.test(day))
+        .slice(0, 100),
+    ),
+    best: count(body.best),
+  }
+
+  if (typeof body.nick === 'string' && body.nick.trim()) {
+    data.nick = body.nick.trim().slice(0, 20)
+  }
+
+  return data
+}
+
+/** Stores one device's data under a sync key. */
+export function saveDevice(db, key, device, body) {
+  const data = cleanDevice(body)
+
+  if (typeof data === 'string') {
+    return data
+  }
+
+  db.prepare(
+    `INSERT INTO devices (key, device, data, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (key, device) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+  ).run(key, device, JSON.stringify(data), new Date().toISOString())
+  return undefined
+}
+
+/** Every device's data under a sync key. */
+export function devices(db, key) {
+  const out = {}
+
+  for (const r of db.prepare('SELECT device, data FROM devices WHERE key = ?').all(key)) {
+    out[r.device] = JSON.parse(r.data)
+  }
+
+  return out
 }
 
 /** The group's leaderboards for `today` and the 7 days ending it, most tokens first. */
@@ -177,14 +269,15 @@ export function makeServer({ db, token }) {
       return send(res, 200, board(db, group.slice(0, 40), today))
     }
 
-    if (req.method === 'POST' && url.pathname === '/score') {
+    // Reads a JSON body of at most `limit` bytes, then calls `done` with it.
+    const readJson = (limit, done) => {
       let size = 0
       const parts = []
 
       req.on('data', part => {
         size += part.length
 
-        if (size > MAX_BODY) {
+        if (size > limit) {
           send(res, 413, { error: 'za duże' })
           req.destroy()
           return
@@ -205,10 +298,31 @@ export function makeServer({ db, token }) {
           return send(res, 400, { error: 'zły JSON' })
         }
 
-        const error = saveScore(db, body)
+        const error = done(body)
         return error ? send(res, 400, { error }) : send(res, 200, { ok: true })
       })
-      return
+    }
+
+    if (req.method === 'POST' && url.pathname === '/score') {
+      return readJson(MAX_BODY, body => saveScore(db, body))
+    }
+
+    const sync = /^\/sync\/([^/]+)(?:\/([^/]+))?$/.exec(url.pathname)
+
+    if (sync) {
+      const [, key, device] = sync
+
+      if (!SYNC_KEY.test(key) || (device !== undefined && !ID.test(device))) {
+        return send(res, 400, { error: 'zły klucz' })
+      }
+
+      if (req.method === 'GET' && device === undefined) {
+        return send(res, 200, { devices: devices(db, key) })
+      }
+
+      if (req.method === 'PUT' && device !== undefined) {
+        return readJson(MAX_SYNC_BODY, body => saveDevice(db, key, device, body))
+      }
     }
 
     send(res, 404, { error: 'nie ma' })

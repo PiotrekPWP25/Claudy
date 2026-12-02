@@ -61,3 +61,32 @@ test('schema.sql is the schema the server creates', async () => {
   const { SCHEMA } = await import('./server.mjs')
   assert.equal(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n'), SCHEMA)
 })
+
+test('sync keeps each device of one person and cleans what it stores', async t => {
+  const { server, base } = await start('sekret')
+  t.after(() => server.close())
+  const key = 'a'.repeat(32)
+  const headers = { authorization: 'Bearer sekret', 'content-type': 'text/plain' }
+  const put = (device, body) => fetch(`${base}/sync/${key}/${device}`, { method: 'PUT', headers, body: JSON.stringify(body) })
+
+  const pc = { personId: 'cafecafe', nick: 'Piotrek', limits: { [today]: 85, bad: 5 }, tokens: { [today]: { used: 10, cache: 2 } }, best: 4, earned: { 'seria-3': today, 'ZŁE ID': today } }
+  assert.equal((await put('11111111', pc)).status, 200)
+  assert.equal((await put('22222222', { ...pc, limits: { [shift(today, 1)]: 90 }, tokens: {} })).status, 200)
+  assert.equal((await put('NOT-HEX', pc)).status, 400)
+  assert.equal((await put('33333333', { limits: {} })).status, 400)
+  assert.equal((await fetch(`${base}/sync/${key}`)).status, 401)
+
+  const got = await fetch(`${base}/sync/${key}`, { headers }).then(r => r.json())
+  assert.deepEqual(Object.keys(got.devices).sort(), ['11111111', '22222222'])
+  assert.deepEqual(got.devices['11111111'].limits, { [today]: 85 })
+  assert.deepEqual(got.devices['11111111'].earned, { 'seria-3': today })
+  assert.equal(got.devices['22222222'].limits[shift(today, 1)], 90)
+
+  // Another key sees nothing.
+  const other = await fetch(`${base}/sync/${'b'.repeat(32)}`, { headers }).then(r => r.json())
+  assert.deepEqual(other.devices, {})
+
+  // A body over 64 KB is refused.
+  const big = await put('44444444', { ...pc, nick: 'x'.repeat(70 * 1024) }).catch(() => ({ status: 413 }))
+  assert.equal(big.status, 413)
+})

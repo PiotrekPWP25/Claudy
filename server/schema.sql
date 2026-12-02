@@ -9,3 +9,11 @@ CREATE TABLE IF NOT EXISTS scores (
   updated_at TEXT    NOT NULL,
   PRIMARY KEY (grp, id, day)
 );
+
+CREATE TABLE IF NOT EXISTS devices (
+  key        TEXT NOT NULL,              -- osobisty klucz synchronizacji (32 znaki hex)
+  device     TEXT NOT NULL,              -- losowe id komputera (hex)
+  data       TEXT NOT NULL,              -- JSON: limity, tokeny, rekord, osiągnięcia tego komputera
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (key, device)
+);

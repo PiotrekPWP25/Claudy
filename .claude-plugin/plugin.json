@@ -1,1 +1,7 @@
-{ "name": "crab-pet", "version": "0.2.0", "description": "Claudy: a pet crab beside the chat that grows with your daily streak and races your friends on tokens", "types": "./types/index.d.ts" }
+{
+  "name": "crab-pet",
+  "version": "0.3.0",
+  "description": "Claudy: a pet crab beside the chat that grows with your daily streak, keeps it across your computers and races your friends on tokens",
+  "author": { "name": "PiotrekPWP25" },
+  "types": "./types/index.d.ts"
+}

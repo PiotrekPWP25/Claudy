@@ -9,7 +9,30 @@ export type PetData = {
   test?: boolean
   /** Tokens burned per day (Europe/Warsaw), the last 30 days. */
   tokens?: Record<string, TokenDay>
+  /** Achievements earned: id → the day it was earned. */
+  earned?: Record<string, string>
+  /** How many times the crab was petted. */
+  pets?: number
 }
+
+/** What another of your computers last sent to the sync server. */
+export type DeviceData = {
+  personId: string
+  nick?: string
+  limits: Record<string, number>
+  tokens: Record<string, TokenDay>
+  best: number
+  earned: Record<string, string>
+}
+
+/** Your other computers, by device id. */
+export type Remote = Record<string, DeviceData>
+
+/** Streak sync across your computers (`/pet-sync`): the server, your personal key, this computer's id. */
+export type SyncConfig = { url: string; key: string; device: string; personId: string; token?: string } | null
+
+/** A short reaction drawn over whatever the crab is doing. */
+export type Reaction = 'none' | 'oops' | 'party' | 'love'
 
 /** One day's tokens: `used` is input + output (what the leaderboard counts), `cache` the cache reads and writes. */
 export type TokenDay = { used: number; cache: number }
@@ -41,6 +64,9 @@ declare module 'claude-code' {
       friends: Friends
       board: Board
       view: BoardView
+      remote: Remote
+      sync: SyncConfig
+      reaction: Reaction
     }
   }
 }

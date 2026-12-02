@@ -1,10 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
-import type { Activity, Board, BoardView, Friends, LimitWindow, PetData } from '../types'
+import type { Activity, Board, BoardView, Friends, LimitWindow, PetData, Reaction, Remote, SyncConfig } from '../types'
 import {
+  ACHIEVEMENTS,
   ACTIVITY_TEXT,
   EMPTY,
+  FREEZE_MAX,
+  REACTION_TEXT,
   LIMIT_GOAL,
   SKINS,
   activityFor,
@@ -13,20 +16,30 @@ import {
   baseFor,
   calendarSvg,
   clean,
+  cleanDevice,
   dayKey,
   dayTokens,
   formatTokens,
   inviteOf,
   isUnlocked,
+  mergeDevices,
   mood,
+  newAchievements,
   newId,
+  newKey,
   nextSkin,
   parseBoard,
+  parseDevices,
   parseFriends,
+  parseSync,
   petSvg,
+  reactionFor,
   recentTokens,
   recordLimit,
+  shiftDay,
   streak,
+  streakInfo,
+  syncInviteOf,
   weekTokens,
 } from './pet.js'
 import { COLUMNS, ROWS, crabCells } from './pixel.js'
@@ -34,8 +47,10 @@ import { WINDOWS_BROWSERS, fileUrl, launchers, stateJs, windowHtml, type Platfor
 
 // No model calls. The 5-hour limit readings and token counts come from the
 // engine's own usage figures and are kept in the plugin's own store. The only
-// network traffic is the friends' leaderboard, and only after `/pet-znajomi dolacz`:
-// a nick, a random id and the numbers, sent to the Apps Script URL of the invite.
+// network traffic goes to the server a friend hosts, and only after you join:
+// the leaderboard (`/pet-znajomi dolacz`: a nick, a random id and the numbers) and
+// the streak sync between your own computers (`/pet-sync`: the limit history,
+// tokens, record and achievements, under a personal random key).
 
 const PANE = 'crab-pet'
 // v2: the streak is counted from the 5-hour limit, not from finished turns.
@@ -46,6 +61,9 @@ const window5h = atom({ plugin: 'crab-pet', key: 'window' } as const, null as Li
 const friends = atom({ plugin: 'crab-pet', key: 'friends' } as const, null as Friends)
 const board = atom({ plugin: 'crab-pet', key: 'board' } as const, null as Board)
 const view = atom({ plugin: 'crab-pet', key: 'view' } as const, 'today' as BoardView)
+const remote = atom({ plugin: 'crab-pet', key: 'remote' } as const, {} as Remote)
+const sync = atom({ plugin: 'crab-pet', key: 'sync' } as const, null as SyncConfig)
+const reaction = atom({ plugin: 'crab-pet', key: 'reaction' } as const, 'none' as Reaction)
 
 const MOOD_TEXT = {
   happy: `Najedzony, limit 5h wyciśnięty!`,
@@ -70,26 +88,83 @@ async function save($: EngineInterface, data: PetData): Promise<void> {
   await $.store.set(STORE_KEY, data)
   await update($, pet, () => data)
   refreshWindow($)
+  void award($).catch(() => undefined)
+}
+
+/** This computer's data with your other computers' (the same as its own without `/pet-sync`). */
+async function shown($: EngineInterface, today: string): Promise<PetData> {
+  return mergeDevices(await read($, pet), await read($, remote), today)
+}
+
+// ---- achievements and the freeze toast ----
+
+const FREEZE_SEEN_KEY = 'freeze-seen'
+let isAwarding = false
+
+/** Earns what the data has reached, with a toast; tells once when a freeze saved yesterday. */
+async function award($: EngineInterface): Promise<void> {
+  if (isAwarding) {
+    return
+  }
+
+  isAwarding = true
+
+  try {
+    const today = dayKey(await $.clock.now())
+    const own = await load($)
+    const others = await read($, remote)
+    const merged = mergeDevices(own, others, today)
+    const me = await read($, friends)
+    const top = (await read($, board))?.today ?? []
+    const isFirstToday = me !== null && top.length >= 2 && top[0]?.id === me.id && (top[0]?.tokens ?? 0) > 0
+    const fresh = newAchievements(merged, { today, isFirstToday, devices: 1 + Object.keys(others).length, pets: own.pets ?? 0 })
+
+    if (fresh.length > 0) {
+      const earned = { ...own.earned }
+
+      for (const a of fresh) {
+        earned[a.id] = today
+      }
+
+      await $.store.set(STORE_KEY, { ...own, earned })
+      await update($, pet, () => ({ ...own, earned }))
+      $.ui.toast(
+        fresh.length === 1
+          ? `🏅 Nowe osiągnięcie: ${fresh[0]!.emoji} ${fresh[0]!.name}`
+          : `🏅 Nowe osiągnięcia: ${fresh.map(a => `${a.emoji} ${a.name}`).join(', ')}`,
+      )
+    }
+
+    const yesterday = shiftDay(today, 1)
+
+    if (streakInfo(merged, today).frozen.includes(yesterday) && (await $.store.get(FREEZE_SEEN_KEY)) !== yesterday) {
+      await $.store.set(FREEZE_SEEN_KEY, yesterday)
+      $.ui.toast(`❄️ Mrożenie uratowało serię! Wczoraj bez limitu, a seria trwa: ${streak(merged, today)} dni`)
+    }
+  } finally {
+    isAwarding = false
+  }
 }
 
 /** What the desktop window shows now: the same crab as the pane, and a line or two. */
 async function windowState($: EngineInterface): Promise<WindowState> {
-  const data = await read($, pet)
+  const today = dayKey(await $.clock.now())
+  const data = await shown($, today)
   const doing = await read($, activity)
+  const react = await read($, reaction)
   const ranks = await read($, board)
   const me = await read($, friends)
-  const today = dayKey(await $.clock.now())
   const feeling = mood(data, today)
   const skin = SKINS.find(s => s.id === data.skin) ?? SKINS[0]!
   const days = streak(data, today)
   const rank = (ranks?.today ?? []).findIndex(r => r.id === me?.id) + 1
   const lines = [
-    doing === 'idle' ? MOOD_TEXT[feeling] : ACTIVITY_TEXT[doing],
+    react !== 'none' ? REACTION_TEXT[react] : doing === 'idle' ? MOOD_TEXT[feeling] : ACTIVITY_TEXT[doing],
     `🪙 Dziś ${formatTokens(dayTokens(data, today))} tokenów${rank > 0 ? ` · 🏆 #${rank}` : ''}`,
   ]
 
   return {
-    svg: petSvg(skin, feeling, 220, false, doing),
+    svg: petSvg(skin, feeling, 220, false, doing, react),
     title: `🦀 ${skin.name} · 🔥 ${days} ${days === 1 ? 'dzień' : 'dni'}`,
     text: lines.join('\n'),
   }
@@ -117,16 +192,19 @@ async function measure($: EngineInterface, limits: readonly SessionRateLimit[]):
   const today = dayKey(await $.clock.now())
   // Re-read the store: another session may have recorded meanwhile.
   const before = await load($)
-  const after = recordLimit(before, today, reading.percentUsed)
+  const recorded = recordLimit(before, today, reading.percentUsed)
 
-  if (after === before) {
+  if (recorded === before) {
     return
   }
 
+  // The record counts the streak your other computers helped build, too.
+  const others = await read($, remote)
+  const after = { ...recorded, best: Math.max(recorded.best, mergeDevices(recorded, others, today).best) }
   await save($, after)
 
   if ((before.limits[today] ?? 0) < LIMIT_GOAL && (after.limits[today] ?? 0) >= LIMIT_GOAL) {
-    $.ui.toast(`🔥 Limit 5h wyciśnięty! Seria: ${streak(after, today)}`)
+    $.ui.toast(`🔥 Limit 5h wyciśnięty! Seria: ${streak(mergeDevices(after, others, today), today)}`)
   }
 
   for (const skin of SKINS) {
@@ -180,9 +258,9 @@ async function push($: EngineInterface): Promise<void> {
     return
   }
 
-  lastPush = await $.clock.now()
-  const today = dayKey(lastPush)
-  const data = await load($)
+  const today = dayKey(await $.clock.now())
+  // Your other computers' tokens and limits count too; both send the same totals under one id.
+  const data = mergeDevices(await load($), await read($, remote), today)
   const body = JSON.stringify({
     group: me.group,
     id: me.id,
@@ -205,11 +283,14 @@ async function push($: EngineInterface): Promise<void> {
   }
 }
 
-/** Uploads when the last upload is over a minute old; never waits the caller or fails it. */
+/** Uploads to the leaderboard and the sync when the last upload is over a minute old; never waits or fails. */
 function pushSoon($: EngineInterface): void {
   void (async () => {
-    if ((await $.clock.now()) - lastPush >= PUSH_EVERY_MS) {
-      await push($)
+    const now = await $.clock.now()
+
+    if (now - lastPush >= PUSH_EVERY_MS) {
+      lastPush = now
+      await Promise.allSettled([push($), pushSync($)])
     }
   })().catch(() => undefined)
 }
@@ -253,7 +334,8 @@ async function friendsCommand($: EngineInterface, args: string): Promise<string>
     case 'error':
       return ask.text
     case 'join': {
-      const id = me?.id ?? newId()
+      // With /pet-sync, every computer of yours shares one id: one row on the leaderboard.
+      const id = (await read($, sync))?.personId ?? me?.id ?? newId()
       const { url, group, nick, token } = ask
       await saveFriends($, token === undefined ? { url, group, nick, id } : { url, group, nick, id, token })
       await update($, board, () => null)
@@ -290,6 +372,253 @@ async function friendsCommand($: EngineInterface, args: string): Promise<string>
         ? 'Ranking znajomych: /pet-znajomi dolacz <serwer>#<grupa> <nick> · zaproszenie · odswiez · wyjdz'
         : `Grupa „${me.group}”, nick ${me.nick}. Komendy: zaproszenie · odswiez · wyjdz`
   }
+}
+
+// ---- the streak on all your computers (`/pet-sync`) ----
+
+const SYNC_STORE = 'sync-v1'
+const REMOTE_STORE = 'remote-v1'
+const SYNC_PULL_EVERY_MS = 5 * 60_000
+let lastSyncPull = 0
+let isSyncPulling = false
+
+async function loadSync($: EngineInterface): Promise<SyncConfig> {
+  const raw = (await $.store.get(SYNC_STORE)) as Partial<NonNullable<SyncConfig>> | undefined
+
+  if (raw === undefined || raw === null || typeof raw !== 'object') {
+    return null
+  }
+
+  const { url, key, device, personId, token } = raw
+
+  if (typeof url !== 'string' || typeof key !== 'string' || typeof device !== 'string' || typeof personId !== 'string') {
+    return null
+  }
+
+  return typeof token === 'string' ? { url, key, device, personId, token } : { url, key, device, personId }
+}
+
+async function saveSync($: EngineInterface, value: SyncConfig): Promise<void> {
+  await $.store.set(SYNC_STORE, value ?? undefined)
+  await update($, sync, () => value)
+}
+
+async function loadRemote($: EngineInterface): Promise<Remote> {
+  const raw = await $.store.get(REMOTE_STORE)
+  const out: Remote = {}
+
+  if (typeof raw === 'object' && raw !== null) {
+    for (const [id, value] of Object.entries(raw)) {
+      const device = cleanDevice(value)
+
+      if (device !== undefined) {
+        out[id] = device
+      }
+    }
+  }
+
+  return out
+}
+
+async function saveRemote($: EngineInterface, value: Remote): Promise<void> {
+  await $.store.set(REMOTE_STORE, Object.keys(value).length > 0 ? value : undefined)
+  await update($, remote, () => value)
+}
+
+const syncAuth = (s: NonNullable<SyncConfig>): Record<string, string> =>
+  s.token !== undefined ? { authorization: `Bearer ${s.token}` } : {}
+
+/** Sends this computer's own history (not the merged one) under the personal key. */
+async function pushSync($: EngineInterface): Promise<void> {
+  const config = await read($, sync)
+
+  if (config === null) {
+    return
+  }
+
+  const own = await load($)
+  const me = await read($, friends)
+  const reply = await $.http.fetch(`${config.url}/sync/${config.key}/${config.device}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', ...syncAuth(config) },
+    body: JSON.stringify({
+      personId: config.personId,
+      ...(me !== null ? { nick: me.nick } : {}),
+      limits: own.limits,
+      tokens: own.tokens ?? {},
+      best: own.best,
+      earned: own.earned ?? {},
+    }),
+  })
+
+  if (!reply.ok) {
+    throw new Error(`HTTP ${reply.status}`)
+  }
+}
+
+/** Fetches your other computers' data; raises this computer's record to the shared one. */
+async function pullSync($: EngineInterface): Promise<number> {
+  const config = await read($, sync)
+
+  if (config === null || isSyncPulling) {
+    return 0
+  }
+
+  isSyncPulling = true
+
+  try {
+    lastSyncPull = await $.clock.now()
+    const reply = await $.http.fetch(`${config.url}/sync/${config.key}`, { headers: syncAuth(config) })
+
+    if (!reply.ok) {
+      throw new Error(`HTTP ${reply.status}`)
+    }
+
+    const others = parseDevices(reply.text, config.device)
+    await saveRemote($, others)
+
+    // Skins unlocked by the shared record stay on after clean(), which reads this computer's record.
+    const today = dayKey(lastSyncPull)
+    const own = await load($)
+    const best = mergeDevices(own, others, today).best
+
+    if (best > own.best) {
+      await save($, { ...own, best })
+    } else {
+      refreshWindow($)
+      void award($).catch(() => undefined)
+    }
+
+    return Object.keys(others).length
+  } finally {
+    isSyncPulling = false
+  }
+}
+
+function pullSyncIfStale($: EngineInterface, now: number): void {
+  if (now - lastSyncPull >= SYNC_PULL_EVERY_MS) {
+    void pullSync($).catch(() => undefined)
+  }
+}
+
+async function syncCommand($: EngineInterface, args: string): Promise<string> {
+  const ask = parseSync(args)
+  const config = await read($, sync)
+  const me = await read($, friends)
+
+  switch (ask.kind) {
+    case 'error':
+      return ask.text
+    case 'status':
+      return config === null
+        ? 'Seria na kilku komputerach: /pet-sync kod (na pierwszym), potem /pet-sync dolacz <kod> (na drugim). Potrzebny serwer rankingu.'
+        : `Synchronizacja włączona (${1 + Object.keys(await read($, remote)).length} komputery). Kod dla kolejnego: /pet-sync dolacz ${syncInviteOf(config)} · wyjdz`
+    case 'leave':
+      await saveSync($, null)
+      await saveRemote($, {})
+      return 'Synchronizacja wyłączona. Ten komputer liczy znów tylko własną serię (rekord zostaje).'
+    case 'code': {
+      if (config !== null && ask.url === undefined) {
+        return `Na drugim komputerze wpisz:\n/pet-sync dolacz ${syncInviteOf(config)}\nTen kod działa jak hasło do Twojej serii — nie wysyłaj go innym.`
+      }
+
+      const url = ask.url ?? me?.url
+      const token = ask.url !== undefined ? ask.token : me?.token
+
+      if (url === undefined) {
+        return 'Podaj serwer: /pet-sync kod https://serwer (ten sam, co do rankingu), albo najpierw dołącz do rankingu: /pet-znajomi dolacz …'
+      }
+
+      const fresh = {
+        url,
+        key: config?.key ?? newKey(),
+        device: config?.device ?? newId(),
+        personId: config?.personId ?? me?.id ?? newId(),
+      }
+      await saveSync($, token === undefined ? fresh : { ...fresh, token })
+
+      try {
+        await pushSync($)
+      } catch (error) {
+        return `Serwer nie przyjął danych (${error instanceof Error ? error.message : 'brak połączenia'}). Czy kolega ma już nową wersję serwera z /sync?`
+      }
+
+      const saved = (await read($, sync))!
+      return `💻 Twoja seria jest na serwerze. Na drugim komputerze wpisz:\n/pet-sync dolacz ${syncInviteOf(saved)}\nTen kod działa jak hasło do Twojej serii — nie wysyłaj go innym.`
+    }
+    case 'join': {
+      const device = config?.device ?? newId()
+      const auth: Record<string, string> = ask.token !== undefined ? { authorization: `Bearer ${ask.token}` } : {}
+      let others: Remote
+
+      try {
+        const reply = await $.http.fetch(`${ask.url}/sync/${ask.key}`, { headers: auth })
+
+        if (!reply.ok) {
+          throw new Error(`HTTP ${reply.status}`)
+        }
+
+        others = parseDevices(reply.text, device)
+      } catch (error) {
+        return `Nie udało się pobrać serii (${error instanceof Error ? error.message : 'brak połączenia'}). Sprawdź kod i czy serwer ma /sync.`
+      }
+
+      const personId = Object.values(others)[0]?.personId ?? me?.id ?? newId()
+      const base = { url: ask.url, key: ask.key, device, personId }
+      await saveSync($, ask.token === undefined ? base : { ...base, token: ask.token })
+      await saveRemote($, others)
+
+      // One person, one leaderboard row: this computer takes the shared id.
+      if (me !== null && me.id !== personId) {
+        await saveFriends($, { ...me, id: personId })
+      }
+
+      lastSyncPull = await $.clock.now()
+      const today = dayKey(lastSyncPull)
+      const own = await load($)
+      const merged = mergeDevices(own, others, today)
+      await save($, { ...own, best: Math.max(own.best, merged.best) })
+      lastPush = 0
+      pushSoon($)
+      await openPane($)
+
+      const nick = Object.values(others).find(d => d.nick !== undefined)?.nick
+      const hint = me === null && nick !== undefined ? `\nRanking: dołącz tu też do grupy jako ${nick}: /pet-znajomi dolacz <serwer>#<grupa> ${nick}` : ''
+      return `💻 Połączono z ${Object.keys(others).length} komputerem/ami. Wspólna seria: ${streak(merged, today)} dni (rekord ${merged.best}).${hint}`
+    }
+  }
+}
+
+// ---- reactions ----
+
+let reactionSeq = 0
+
+/** Shows a reaction over the crab for a moment; never waits the caller. */
+function react($: EngineInterface, value: Reaction): void {
+  if (value === 'none') {
+    return
+  }
+
+  reactionSeq += 1
+  const mine = reactionSeq
+
+  void (async () => {
+    await update($, reaction, () => value)
+    refreshWindow($)
+    await $.clock.sleep(HOLD_MS)
+
+    if (reactionSeq === mine) {
+      await update($, reaction, () => 'none')
+      refreshWindow($)
+    }
+  })().catch(() => undefined)
+}
+
+/** One pet: counted on this computer, with hearts. */
+async function petCrab($: EngineInterface): Promise<void> {
+  const own = await load($)
+  react($, 'love')
+  await save($, { ...own, pets: (own.pets ?? 0) + 1 })
 }
 
 // A failed write only costs the animation; it never holds up a tool or a turn.
@@ -535,10 +864,10 @@ function animate($: EngineInterface): void {
     frame += 1
 
     void (async () => {
-      const data = await read($, pet)
       const today = dayKey(await $.clock.now())
+      const data = await shown($, today)
       const skin = SKINS.find(s => s.id === data.skin) ?? SKINS[0]!
-      const cells = crabCells(skin, mood(data, today), await read($, activity), frame)
+      const cells = crabCells(skin, mood(data, today), await read($, activity), frame, await read($, reaction))
       const result = await $.ui.blit({ requestId: PANE, key: CRAB_KEY, cells })
 
       // Nothing mounted any more (pane closed, or another surface): the next terminal draw starts it again.
@@ -581,8 +910,20 @@ export const register: Register = on => {
     await $.command.register({ name: 'pet', description: 'Otwórz panel Claudy (/pet okno: okienko na pulpicie · /pet zamknij)' })
     await $.command.register({ name: 'pet-test', description: 'Claudy: włącz/wyłącz tryb testowy (wszystkie skiny odblokowane)' })
     await $.command.register({ name: 'pet-znajomi', description: 'Claudy: ranking znajomych (dolacz <url>#<grupa> <nick> · zaproszenie · odswiez · wyjdz)' })
+    await $.command.register({ name: 'pet-sync', description: 'Claudy: ta sama seria na kilku komputerach (kod · dolacz <kod> · wyjdz)' })
     const me = await loadFriends($)
     await update($, friends, () => me)
+    const config = await loadSync($)
+    // The other computers' last known data, so the shared streak shows before the first fetch.
+    const known = config === null ? {} : await loadRemote($)
+    await update($, sync, () => config)
+    await update($, remote, () => known)
+    await update($, reaction, () => 'none')
+
+    if (config !== null) {
+      void pullSync($).catch(() => undefined)
+    }
+
     void openPane($)
     void $.session.usage().then(usage => measure($, usage.rateLimits))
 
@@ -598,6 +939,12 @@ export const register: Register = on => {
 
     if (word === 'zamknij' || word === 'close') {
       return { text: await closeWindow($) }
+    }
+
+    if (word === 'poglaszcz' || word === 'pogłaszcz' || word === 'glaskaj' || word === 'głaskaj' || word === 'pet') {
+      await petCrab($)
+      await openPane($)
+      return { text: '🦀🥰 Krab mruczy z zadowolenia.' }
     }
 
     await openPane($)
@@ -620,6 +967,8 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'pet-znajomi' }, async ($, e) => ({ text: await friendsCommand($, e.args) }))
+
+  on('command.run', { command: 'pet-sync' }, async ($, e) => ({ text: await syncCommand($, e.args) }))
 
   // The engine pushes the usage figures after each turn and when a window moves.
   on('session.measure', async ($, e, next) => {
@@ -666,6 +1015,8 @@ export const register: Register = on => {
 
     try {
       const result = await next(e)
+      const command = 'command' in e && typeof e.command === 'string' ? e.command : undefined
+      react($, reactionFor(e.tool, command, result.isError === true))
 
       // Plan mode can start or end inside a turn; the next prompt reports the mode again.
       if (e.tool === 'EnterPlanMode' && !result.isError) {
@@ -712,18 +1063,30 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
-    const data = await read($, pet)
     const doing = await read($, activity)
     const live = await read($, window5h)
     const me = await read($, friends)
     const ranks = await read($, board)
     const which = await read($, view)
+    const config = await read($, sync)
+    const others = await read($, remote)
+    const react = await read($, reaction)
     const now = await $.clock.now()
     const today = dayKey(now)
-    const days = streak(data, today)
+    // Everything below reads your computers together (just this one without /pet-sync).
+    const data = mergeDevices(await read($, pet), others, today)
+    const info = streakInfo(data, today)
+    const days = info.streak
+    const earnedCount = ACHIEVEMENTS.filter(a => data.earned?.[a.id] !== undefined).length
+    const computers = 1 + Object.keys(others).length
+    const doingText = react !== 'none' ? REACTION_TEXT[react] : doing === 'idle' ? '' : ACTIVITY_TEXT[doing]
 
     if (me !== null) {
       pullIfStale($, ranks, now)
+    }
+
+    if (config !== null) {
+      pullSyncIfStale($, now)
     }
 
     const rows = (which === 'today' ? ranks?.today : ranks?.week) ?? []
@@ -750,29 +1113,30 @@ export const register: Register = on => {
 
       return (
         <Box flexDirection="column">
-          <Raster key={CRAB_KEY} columns={COLUMNS} rows={ROWS} cells={crabCells(skin, feeling, doing, frame)} />
-          <Text bold>🦀 Claudy ({skin.name}) {ACTIVITY_TEXT[doing]}</Text>
-          <Text>🔥 Seria limitów: {days} dni (rekord {data.best})</Text>
+          <Raster key={CRAB_KEY} columns={COLUMNS} rows={ROWS} cells={crabCells(skin, feeling, doing, frame, react)} />
+          <Text bold>🦀 Claudy ({skin.name}) {doingText}</Text>
+          <Text>🔥 Seria limitów: {days} dni (rekord {data.best}) · ❄️ {info.freezes}/{FREEZE_MAX}</Text>
           <Text dimColor>Limit 5h teraz: {nowText}. Dziś max {todayMax}/{LIMIT_GOAL}%. {MOOD_TEXT[feeling]}</Text>
           <Text dimColor>🪙 {tokensText}</Text>
           {me !== null && <Text bold>🏆 Ranking „{me.group}” (dziś)</Text>}
           {me !== null && (ranks?.today ?? []).slice(0, 5).map((r, i) => <Text key={r.id}>{rowText(r, i)}</Text>)}
-          <Text dimColor>/pet okno: krab w okienku na pulpicie</Text>
+          <Text dimColor>🏅 Osiągnięcia: {earnedCount}/{ACHIEVEMENTS.length}{config !== null ? ` · 💻 ${computers} komputery` : ''}</Text>
+          <Text dimColor>/pet okno: krab w okienku na pulpicie · /pet poglaszcz</Text>
         </Box>
       )
     }
 
     const { Svg } = $.ui.resolve(e)
-    const alt = `Krab ${skin.name}${doing === 'idle' ? `, ${feeling}` : `: ${ACTIVITY_TEXT[doing]}`}`
+    const alt = `Krab ${skin.name}${doingText === '' ? `, ${feeling}` : `: ${doingText}`}`
 
     // The small widget form: the crab at work, the streak and today's limit.
     if (e.props.placement === 'widget') {
       return (
         <Box flexDirection="row" alignItems="center" gap={1}>
-          <Svg source={petSvg(skin, feeling, 92, false, doing)} alt={alt} width={92} isInteractive />
+          <Svg source={petSvg(skin, feeling, 92, false, doing, react)} alt={alt} width={92} isInteractive />
           <Box flexDirection="column">
-            <Text bold>🔥 {days} {days === 1 ? 'dzień' : 'dni'}</Text>
-            <Text dimColor>{doing === 'idle' ? `Limit 5h: ${live === null ? '–' : `${Math.round(live.percent)}%`}` : ACTIVITY_TEXT[doing]}</Text>
+            <Text bold>🔥 {days} {days === 1 ? 'dzień' : 'dni'}{info.freezes > 0 ? ` · ❄️ ${info.freezes}` : ''}</Text>
+            <Text dimColor>{doingText === '' ? `Limit 5h: ${live === null ? '–' : `${Math.round(live.percent)}%`}` : doingText}</Text>
             {myRank > 0 && <Text dimColor>🏆 #{myRank} dziś · {formatTokens(tokensToday)}</Text>}
           </Box>
         </Box>
@@ -789,9 +1153,15 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap={2} padding={1}>
         <Box flexDirection="column" alignItems="center" gap={1}>
-          <Svg source={petSvg(skin, feeling, 230, false, doing)} alt={alt} width={230} isInteractive />
+          <Svg source={petSvg(skin, feeling, 230, false, doing, react)} alt={alt} width={230} isInteractive />
           <Text bold>🔥 Seria limitów: {days} {days === 1 ? 'dzień' : 'dni'}</Text>
-          <Text dimColor>{doing === 'idle' ? MOOD_TEXT[feeling] : ACTIVITY_TEXT[doing]}</Text>
+          <Text dimColor>{doingText === '' ? MOOD_TEXT[feeling] : doingText}</Text>
+          <Text dimColor>
+            ❄️ Mrożenia: {info.freezes}/{FREEZE_MAX} (1 za każde 7 dni serii; ratuje jeden opuszczony dzień)
+          </Text>
+          <Button key="pet-crab" variant="secondary" onPress={() => void petCrab($).catch(() => undefined)}>
+            Pogłaszcz 🦀{(data.pets ?? 0) > 0 ? ` (${data.pets})` : ''}
+          </Button>
         </Box>
 
         {bar('Limit 5h teraz', live?.percent ?? 0, 100, nowText, LIMIT_GOAL)}
@@ -836,6 +1206,22 @@ export const register: Register = on => {
         </Box>
 
         <Box flexDirection="column" gap={1}>
+          <Text bold>🏅 Osiągnięcia {earnedCount}/{ACHIEVEMENTS.length}</Text>
+          <Box flexDirection="row" gap={2} flexWrap="wrap">
+            {ACHIEVEMENTS.map(a => {
+              const day = data.earned?.[a.id]
+
+              return (
+                <Box key={`ach-${a.id}`} flexDirection="column" alignItems="center" gap={0}>
+                  <Text dimColor={day === undefined}>{day === undefined ? '🔒' : a.emoji} {a.name}</Text>
+                  <Text dimColor>{day === undefined ? a.hint : day}</Text>
+                </Box>
+              )
+            })}
+          </Box>
+        </Box>
+
+        <Box flexDirection="column" gap={1}>
           <Text bold>Garderoba</Text>
           <Box flexDirection="row" gap={2} flexWrap="wrap">
             {SKINS.map(s => {
@@ -859,7 +1245,12 @@ export const register: Register = on => {
         </Box>
 
         <Text dimColor>
-          Rekord: {data.best} dni · dzień liczy się, gdy zużyjesz {LIMIT_GOAL}% limitu 5h · {me === null ? 'dane tylko na tym komputerze' : 'do rankingu idą tylko nick, losowe id, tokeny i seria'}
+          Rekord: {data.best} dni · dzień liczy się, gdy zużyjesz {LIMIT_GOAL}% limitu 5h · {me === null ? 'ranking wyłączony' : 'do rankingu idą tylko nick, losowe id, tokeny i seria'}
+        </Text>
+        <Text dimColor>
+          {config === null
+            ? '💻 Seria tylko z tego komputera. Inny komputer? /pet-sync kod'
+            : `💻 Wspólna seria z ${computers} ${computers === 1 ? 'komputera' : 'komputerów'} · kod dla kolejnego: /pet-sync kod`}
         </Text>
         {data.test === true && <Text color="warning">🧪 Tryb testowy: wszystkie skiny odblokowane (/pet-test wyłącza)</Text>}
       </Box>

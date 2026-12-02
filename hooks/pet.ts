@@ -1,4 +1,4 @@
-import type { Activity, Board, BoardRow, PetData, TokenDay } from '../types'
+import type { Activity, Board, BoardRow, DeviceData, PetData, Reaction, Remote, TokenDay } from '../types'
 
 /** Share of the 5-hour limit (in %) that makes a day count toward the streak. */
 export const LIMIT_GOAL = 80
@@ -51,18 +51,60 @@ export function shiftDay(key: string, n: number): string {
 
 export const isDone = (data: PetData, key: string): boolean => (data.limits[key] ?? 0) >= LIMIT_GOAL
 
-/** Days in a row with the 5-hour limit used, ending today, or yesterday while today is still open. */
-export function streak(data: PetData, today: string): number {
-  let key = isDone(data, today) ? today : shiftDay(today, 1)
-  let count = 0
+/** Every 7 days of a streak earn one freeze; at most this many are kept. */
+export const FREEZE_EVERY = 7
+export const FREEZE_MAX = 2
 
-  while (isDone(data, key)) {
-    count += 1
-    key = shiftDay(key, 1)
+export type StreakInfo = {
+  /** Days in a row with the limit used; a frozen day keeps the streak but does not add to it. */
+  streak: number
+  /** Freezes left to save a missed day. */
+  freezes: number
+  /** Missed days a freeze bridged, within the current streak. */
+  frozen: string[]
+}
+
+/**
+ * The streak, worked out day by day from the first recorded day, so every computer
+ * gets the same answer from the same history. Every FREEZE_EVERY days of the streak
+ * earn a freeze (at most FREEZE_MAX); a single missed day spends one and the streak
+ * goes on; two missed days in a row, or a miss with no freeze, end it. Today is still
+ * open: until it is done it neither adds to the streak nor breaks it.
+ */
+export function streakInfo(data: PetData, today: string): StreakInfo {
+  const first = Object.keys(data.limits).sort()[0]
+  let count = 0
+  let freezes = 0
+  let frozen: string[] = []
+
+  if (first === undefined || first > today) {
+    return { streak: 0, freezes: 0, frozen: [] }
   }
 
-  return count
+  for (let key = first; key <= today; key = shiftDay(key, -1)) {
+    if (isDone(data, key)) {
+      count += 1
+
+      if (count % FREEZE_EVERY === 0) {
+        freezes = Math.min(FREEZE_MAX, freezes + 1)
+      }
+    } else if (key === today) {
+      break
+    } else if (count > 0 && freezes > 0 && frozen.at(-1) !== shiftDay(key, 1)) {
+      freezes -= 1
+      frozen.push(key)
+    } else {
+      count = 0
+      freezes = 0
+      frozen = []
+    }
+  }
+
+  return { streak: count, freezes, frozen }
 }
+
+/** Days in a row with the 5-hour limit used, ending today, or yesterday while today is still open. */
+export const streak = (data: PetData, today: string): number => streakInfo(data, today).streak
 
 export function mood(data: PetData, today: string): Mood {
   if (isDone(data, today)) {
@@ -129,8 +171,32 @@ export function clean(value: unknown): PetData {
   }
 
   const base: PetData = test ? { limits, skin: wearable, best, test } : { limits, skin: wearable, best }
+  const earned = cleanEarned(raw.earned)
+  const pets = count(raw.pets)
 
-  return Object.keys(tokens).length > 0 ? { ...base, tokens } : base
+  return {
+    ...base,
+    ...(Object.keys(tokens).length > 0 ? { tokens } : {}),
+    ...(Object.keys(earned).length > 0 ? { earned } : {}),
+    ...(pets > 0 ? { pets } : {}),
+  }
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/** An achievements map made safe: known-looking ids with a day each. */
+function cleanEarned(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {}
+
+  if (typeof value === 'object' && value !== null) {
+    for (const [id, day] of Object.entries(value)) {
+      if (/^[a-z0-9-]{1,30}$/.test(id) && typeof day === 'string' && DAY.test(day)) {
+        out[id] = day
+      }
+    }
+  }
+
+  return out
 }
 
 // ---- tokens -------------------------------------------------------------
@@ -313,6 +379,210 @@ export function parseBoard(text: string, at: number): NonNullable<Board> {
 /** A random id for this computer on the leaderboard: 16 hex digits. */
 export const newId = (): string =>
   Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+
+// ---- sync across your computers ------------------------------------------
+
+/** Another computer's upload as the server returned it, made safe; undefined when unusable. */
+export function cleanDevice(value: unknown): DeviceData | undefined {
+  if (typeof value !== 'object' || value === null) {
+    return undefined
+  }
+
+  const raw = value as Record<string, unknown>
+
+  if (typeof raw.personId !== 'string' || !/^[0-9a-f]{8,32}$/.test(raw.personId)) {
+    return undefined
+  }
+
+  const data = clean({ limits: raw.limits, tokens: raw.tokens, best: raw.best, earned: raw.earned })
+  const device: DeviceData = {
+    personId: raw.personId,
+    limits: data.limits,
+    tokens: data.tokens ?? {},
+    best: data.best,
+    earned: data.earned ?? {},
+  }
+
+  return typeof raw.nick === 'string' && raw.nick !== '' ? { ...device, nick: raw.nick.slice(0, NICK_MAX) } : device
+}
+
+/** The server's `{ devices }` answer without this computer's own entry. */
+export function parseDevices(text: string, self: string): Remote {
+  const json = JSON.parse(text) as { devices?: unknown }
+  const out: Remote = {}
+
+  if (typeof json.devices === 'object' && json.devices !== null) {
+    for (const [id, value] of Object.entries(json.devices)) {
+      const device = cleanDevice(value)
+
+      if (id !== self && device !== undefined) {
+        out[id] = device
+      }
+    }
+  }
+
+  return out
+}
+
+/**
+ * This computer's data with your other computers': the 5-hour limit is one per account,
+ * so each day takes the highest reading; tokens are each computer's own, so they add up;
+ * the record is the highest; an achievement counts from the first day any computer earned it.
+ * The skin, test mode and petting stay this computer's.
+ */
+export function mergeDevices(own: PetData, remote: Remote, today: string): PetData {
+  const others = Object.values(remote)
+
+  if (others.length === 0) {
+    return own
+  }
+
+  const limits: Record<string, number> = { ...own.limits }
+  const tokens: Record<string, TokenDay> = { ...own.tokens }
+  const earned: Record<string, string> = { ...own.earned }
+  let best = own.best
+
+  for (const d of others) {
+    for (const [key, percent] of Object.entries(d.limits)) {
+      limits[key] = Math.max(limits[key] ?? 0, percent)
+    }
+
+    for (const [key, day] of Object.entries(d.tokens)) {
+      const mine = tokens[key] ?? { used: 0, cache: 0 }
+      tokens[key] = { used: mine.used + day.used, cache: mine.cache + day.cache }
+    }
+
+    for (const [id, day] of Object.entries(d.earned)) {
+      const had = earned[id]
+      earned[id] = had === undefined || day < had ? day : had
+    }
+
+    best = Math.max(best, d.best)
+  }
+
+  const merged: PetData = { ...own, limits, tokens, earned }
+
+  return { ...merged, best: Math.max(best, streak(merged, today)) }
+}
+
+/** What `/pet-sync <args>` asks for. */
+export type SyncCommand =
+  | { kind: 'code'; url?: string; token?: string }
+  | { kind: 'join'; url: string; key: string; token?: string }
+  | { kind: 'leave' }
+  | { kind: 'status' }
+  | { kind: 'error'; text: string }
+
+/** The line another computer types to join: `<server>#<key>`, or `<server>#<key>#<token>`. */
+export const syncInviteOf = (s: { url: string; key: string; token?: string }): string =>
+  `${s.url}#${s.key}${s.token !== undefined ? `#${s.token}` : ''}`
+
+/** Reads `/pet-sync` arguments: `kod [serwer[#token]]`, `dolacz <serwer>#<klucz>[#token]`, `wyjdz`. */
+export function parseSync(args: string): SyncCommand {
+  const [verb = '', arg = '', ...extra] = args.trim().split(/\s+/)
+  const word = verb.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace('ł', 'l')
+
+  if (word === '') {
+    return { kind: 'status' }
+  }
+
+  if (word === 'wyjdz' || word === 'leave') {
+    return { kind: 'leave' }
+  }
+
+  if (extra.length > 0) {
+    return { kind: 'error', text: 'Za dużo słów. Użyj: /pet-sync kod · dolacz <serwer>#<klucz> · wyjdz' }
+  }
+
+  if (word === 'kod' || word === 'code') {
+    if (arg === '') {
+      return { kind: 'code' }
+    }
+
+    const [rawUrl = '', token, ...more] = arg.split('#')
+    const url = rawUrl.replace(/\/+$/, '')
+
+    if (!SERVER_URL.test(url) || token === '' || more.length > 0) {
+      return { kind: 'error', text: 'Serwer podaj jako https://serwer (albo https://serwer#token).' }
+    }
+
+    return token === undefined ? { kind: 'code', url } : { kind: 'code', url, token }
+  }
+
+  if (word !== 'dolacz' && word !== 'join') {
+    return { kind: 'error', text: `Nie znam „${verb}”. Użyj: kod, dolacz, wyjdz.` }
+  }
+
+  const [rawUrl = '', key = '', token, ...more] = arg.split('#')
+  const url = rawUrl.replace(/\/+$/, '')
+
+  if (!SERVER_URL.test(url) || !/^[0-9a-f]{32}$/.test(key) || token === '' || more.length > 0) {
+    return { kind: 'error', text: 'Kod ma postać https://serwer#klucz (32 znaki hex). Skopiuj go z /pet-sync kod na drugim komputerze.' }
+  }
+
+  return token === undefined ? { kind: 'join', url, key } : { kind: 'join', url, key, token }
+}
+
+/** A random personal sync key: 32 hex digits. */
+export const newKey = (): string => newId() + newId()
+
+// ---- achievements --------------------------------------------------------
+
+export type Achievement = { id: string; name: string; emoji: string; hint: string }
+
+/** What the achievement checks look at besides the merged data. */
+export type AchievementContext = { today: string; isFirstToday: boolean; devices: number; pets: number }
+
+type AchievementTest = Achievement & { test: (d: PetData, c: AchievementContext) => boolean }
+
+const anyTokens = (d: PetData, n: number) => Object.values(d.tokens ?? {}).some(t => t.used >= n)
+
+const ACHIEVEMENT_TESTS: readonly AchievementTest[] = [
+  { id: 'pierwszy-dzien', name: 'Pierwszy dzień', emoji: '🌱', hint: `Wykorzystaj ${LIMIT_GOAL}% limitu 5h`, test: d => Object.values(d.limits).some(p => p >= LIMIT_GOAL) },
+  { id: 'seria-3', name: 'Rozgrzewka', emoji: '🔥', hint: 'Seria 3 dni', test: d => d.best >= 3 },
+  { id: 'seria-7', name: 'Tydzień ognia', emoji: '🌶️', hint: 'Seria 7 dni', test: d => d.best >= 7 },
+  { id: 'seria-14', name: 'Czarodziej', emoji: '🧙', hint: 'Seria 14 dni', test: d => d.best >= 14 },
+  { id: 'seria-30', name: 'Miesiąc bez przerwy', emoji: '🏆', hint: 'Seria 30 dni', test: d => d.best >= 30 },
+  { id: 'limit-100', name: 'Do dna', emoji: '💯', hint: 'Wykorzystaj 100% limitu 5h', test: d => Object.values(d.limits).some(p => p >= 100) },
+  { id: 'tokeny-100k', name: 'Sto tysięcy', emoji: '🪙', hint: '100 tys. tokenów jednego dnia', test: d => anyTokens(d, 1e5) },
+  { id: 'tokeny-1m', name: 'Milioner', emoji: '💰', hint: '1 mln tokenów jednego dnia', test: d => anyTokens(d, 1e6) },
+  { id: 'tokeny-10m', name: 'Piec hutniczy', emoji: '🌋', hint: '10 mln tokenów jednego dnia', test: d => anyTokens(d, 1e7) },
+  { id: 'mrozenie', name: 'Uratowany przez mróz', emoji: '❄️', hint: 'Niech mrożenie uratuje Ci serię', test: (d, c) => streakInfo(d, c.today).frozen.length > 0 },
+  { id: 'krol-dnia', name: 'Król dnia', emoji: '👑', hint: 'Pierwsze miejsce w rankingu dnia', test: (_, c) => c.isFirstToday },
+  { id: 'dwa-komputery', name: 'Wszędzie ze mną', emoji: '💻', hint: 'Zsynchronizuj serię na 2 komputerach', test: (_, c) => c.devices >= 2 },
+  { id: 'glaskanie', name: 'Przyjaciel kraba', emoji: '🫶', hint: 'Pogłaszcz kraba 10 razy', test: (_, c) => c.pets >= 10 },
+]
+
+const publicPart = ({ id, name, emoji, hint }: AchievementTest): Achievement => ({ id, name, emoji, hint })
+
+export const ACHIEVEMENTS: readonly Achievement[] = ACHIEVEMENT_TESTS.map(publicPart)
+
+/** The achievements `data` has reached but not yet earned. */
+export function newAchievements(data: PetData, context: AchievementContext): Achievement[] {
+  return ACHIEVEMENT_TESTS.filter(a => data.earned?.[a.id] === undefined && a.test(data, context)).map(publicPart)
+}
+
+// ---- reactions -------------------------------------------------------------
+
+/** A commit or a test run, which makes the crab celebrate when it succeeds. */
+const PARTY_COMMAND =
+  /(\bgit\s+(-C\s+\S+\s+)?commit\b|\b(npm|pnpm|yarn|bun)\s+(run\s+)?test\b|\bpytest\b|\bjest\b|\bvitest\b|\bcargo\s+test\b|\bgo\s+test\b|\bnode\s+--test\b|\bplugin\s+test\b)/
+
+/** How the crab reacts to a finished tool call: a scare on an error, a party after a commit or passing tests. */
+export function reactionFor(tool: string, command: string | undefined, isError: boolean): Reaction {
+  if (isError) {
+    return 'oops'
+  }
+
+  return (tool === 'Bash' || tool === 'PowerShell') && command !== undefined && PARTY_COMMAND.test(command) ? 'party' : 'none'
+}
+
+export const REACTION_TEXT: Record<Reaction, string> = {
+  none: '',
+  oops: '😱 Ups, coś nie wyszło!',
+  party: '🎉 Udało się!',
+  love: '🥰 Mrr…',
+}
 
 // ---- activity -----------------------------------------------------------
 
@@ -508,6 +778,44 @@ const WHITEBOARD = `
 const WORN: Record<Activity, string> = { idle: '', thinking: GLASSES, coding: '', painting: BERET, planning: '' }
 const STAGE: Record<Activity, string> = { idle: '', thinking: BUBBLE, coding: LAPTOP, painting: EASEL, planning: WHITEBOARD }
 
+/** What each reaction draws over the crab. */
+const REACTION_ART: Record<Exclude<Reaction, 'none'>, string> = {
+  oops: `
+  <g class="alert"><rect x="5.75" y="-1.9" width="0.5" height="1.3" fill="#facc15"/><rect x="5.75" y="-0.4" width="0.5" height="0.4" fill="#facc15"/></g>
+  <path class="sweat" d="M10.4 1.4 Q11 2.3 10.4 2.7 Q9.8 2.3 10.4 1.4 Z" fill="#7dd3fc"/>`,
+  party: `
+  <g class="confetti">
+    <rect class="cf f1" x="0" y="-1.5" width="0.5" height="0.5" fill="#f472b6"/>
+    <rect class="cf f2" x="2.5" y="-1.8" width="0.5" height="0.5" fill="#facc15"/>
+    <rect class="cf f3" x="5" y="-1.4" width="0.5" height="0.5" fill="#38bdf8"/>
+    <rect class="cf f1" x="7.5" y="-1.9" width="0.5" height="0.5" fill="#a78bfa"/>
+    <rect class="cf f2" x="10" y="-1.6" width="0.5" height="0.5" fill="#f97316"/>
+    <rect class="cf f3" x="11.6" y="-1.2" width="0.5" height="0.5" fill="#22c55e"/>
+  </g>`,
+  love: `
+  <g class="hearts">
+    <path class="heart h1" d="M3 0 q-0.6 -0.7 -1.1 0 q-0.4 0.6 1.1 1.5 q1.5 -0.9 1.1 -1.5 q-0.5 -0.7 -1.1 0 Z" fill="#f472b6"/>
+    <path class="heart h2" d="M9 -0.5 q-0.5 -0.6 -0.9 0 q-0.3 0.5 0.9 1.2 q1.2 -0.7 0.9 -1.2 q-0.4 -0.6 -0.9 0 Z" fill="#fb7185"/>
+    <path class="heart h3" d="M6 -1 q-0.4 -0.5 -0.8 0 q-0.3 0.4 0.8 1 q1.1 -0.6 0.8 -1 q-0.4 -0.5 -0.8 0 Z" fill="#f9a8d4"/>
+  </g>`,
+}
+
+/** How each reaction moves; it comes last, so it wins over the mood's or the activity's motion. */
+const REACTION_MOTION: Record<Exclude<Reaction, 'none'>, string> = {
+  oops: `
+  .crab { animation: shake 0.2s linear infinite; }
+  .sweat { animation: drip 1s ease-in infinite; }
+  .alert { animation: blink 0.5s steps(1) infinite; }`,
+  party: `
+  .crab { animation: jump 0.6s ease-in-out infinite; }
+  .claw-l { animation: wave-l 0.6s ease-in-out infinite; }
+  .claw-r { animation: wave-r 0.6s ease-in-out infinite; }
+  .cf { animation: fall 1.2s linear infinite; } .f2 { animation-delay: 0.4s; } .f3 { animation-delay: 0.8s; }`,
+  love: `
+  .crab { animation: hop 0.8s ease-in-out infinite; }
+  .heart { animation: rise 1.6s ease-out infinite; } .h2 { animation-delay: 0.5s; } .h3 { animation-delay: 1s; }`,
+}
+
 const MOTION: Record<Mood, string> = {
   happy: `
   .claw-l { animation: wave-l 1.2s ease-in-out infinite; }
@@ -549,7 +857,7 @@ const ACTIVITY_MOTION: Record<Exclude<Activity, 'idle'>, string> = {
  * The pet, `size` pixels wide. A locked skin draws as a dark shape, still.
  * With an `activity` the picture widens to hold its props (bubble, laptop, easel).
  */
-export function petSvg(skin: Skin, mood: Mood, size: number, isLocked = false, activity?: Activity): string {
+export function petSvg(skin: Skin, mood: Mood, size: number, isLocked = false, activity?: Activity, reaction: Reaction = 'none'): string {
   const glow =
     skin.extra === 'glow' && !isLocked
       ? `<defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="0.5" flood-color="${skin.body}"/></filter></defs>`
@@ -567,6 +875,7 @@ export function petSvg(skin: Skin, mood: Mood, size: number, isLocked = false, a
   .beard { transform-box: fill-box; transform-origin: 50% 0%; animation: sway 2.4s ease-in-out infinite; }`
   const height = Math.round((size * vh) / vw)
   const motion = isLocked ? '' : doing === 'idle' ? MOTION[mood] : ACTIVITY_MOTION[doing]
+  const react = isLocked || reaction === 'none' ? undefined : reaction
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vx} ${vy} ${vw} ${vh}" width="${size}" height="${height}" shape-rendering="crispEdges">
 ${glow}
@@ -592,22 +901,30 @@ ${glow}
   @keyframes tilt { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
   @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
   @keyframes sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+  @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-0.3px); } 75% { transform: translateX(0.3px); } }
+  @keyframes drip { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(2px); opacity: 0; } }
+  @keyframes jump { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+  @keyframes fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(9px) rotate(180deg); opacity: 0; } }
+  @keyframes rise { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-3px); opacity: 0; } }
   ${hatMotion}
   ${motion}
+  ${react === undefined ? '' : REACTION_MOTION[react]}
 </style>
 <g class="crab"${glow ? ' filter="url(#glow)"' : ''}>${crabParts(skin, mood, isLocked, doing)}${hatParts(skin, isLocked)}${worn}</g>
 ${STAGE[doing]}
+${react === undefined ? '' : REACTION_ART[react]}
 </svg>`
 }
 
-/** The last 30 days as two rows of squares; today has a white edge. */
+/** The last 30 days as two rows of squares; today has a white edge, a frozen day is ice blue. */
 export function calendarSvg(data: PetData, today: string): string {
   const cells: string[] = []
+  const frozen = new Set(streakInfo(data, today).frozen)
 
   for (let i = 0; i < 30; i += 1) {
     const key = shiftDay(today, 29 - i)
     const percent = data.limits[key] ?? 0
-    const fill = percent >= LIMIT_GOAL ? '#22c55e' : percent >= 40 ? '#15803d' : percent > 0 ? '#14532d' : '#1a1f1a'
+    const fill = frozen.has(key) ? '#38bdf8' : percent >= LIMIT_GOAL ? '#22c55e' : percent >= 40 ? '#15803d' : percent > 0 ? '#14532d' : '#1a1f1a'
     const x = (i % 15) * 18
     const y = Math.floor(i / 15) * 18
     const edge = key === today ? ' stroke="#ffffff" stroke-width="1.5"' : ''

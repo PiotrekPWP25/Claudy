@@ -1,4 +1,4 @@
-import type { Activity } from '../types'
+import type { Activity, Reaction } from '../types'
 import type { Mood, Skin } from './pet.js'
 
 // The crab as pixel art for the terminal, which draws no SVG: a grid of colors,
@@ -41,9 +41,12 @@ function painter(px: Pixels) {
 }
 
 /** One frame of the crab: `frame` counts up and drives every animation. */
-export function crabPixels(skin: Skin, mood: Mood, activity: Activity, frame: number): Pixels {
+export function crabPixels(skin: Skin, mood: Mood, activity: Activity, frame: number, reaction: Reaction = 'none'): Pixels {
   const px = new Int32Array(WIDTH * HEIGHT).fill(NONE)
-  const rect = painter(px)
+  // A party makes the whole crab jump: every other frame it is drawn one unit higher.
+  const lift = reaction === 'party' && frame % 2 === 0 ? 1 : 0
+  const draw = painter(px)
+  const rect: Rect = (x, y, w, h, color) => draw(x, y - lift, w, h, color)
   const body = skin.body
   const shade = skin.shade
   const beat = frame % 2
@@ -101,11 +104,50 @@ export function crabPixels(skin: Skin, mood: Mood, activity: Activity, frame: nu
 
   hat(rect, skin, frame, activity)
   prop(rect, activity, frame)
+  react(draw, reaction, frame)
 
   return px
 }
 
-type Rect = ReturnType<typeof painter>
+/** A heart, 3 units wide, its top left at (x, y). */
+function heart(rect: Rect, x: number, y: number, color: string): void {
+  rect(x, y, 1, 0.5, color)
+  rect(x + 1.5, y, 1, 0.5, color)
+  rect(x, y + 0.5, 2.5, 0.5, color)
+  rect(x + 0.5, y + 1, 1.5, 0.5, color)
+  rect(x + 1, y + 1.5, 0.5, 0.5, color)
+}
+
+function react(rect: Rect, reaction: Reaction, frame: number): void {
+  if (reaction === 'oops') {
+    // A blinking "!" over the head and a drop of sweat sliding down.
+    if (frame % 2 === 0) {
+      rect(5.75, -2.5, 0.5, 1.5, '#facc15')
+      rect(5.75, -0.5, 0.5, 0.5, '#facc15')
+    }
+    rect(10.5, 1 + (frame % 3) * 0.5, 0.5, 1, '#7dd3fc')
+    return
+  }
+
+  if (reaction === 'party') {
+    // Confetti falling around the crab, in turn.
+    const colors = ['#f472b6', '#facc15', '#38bdf8', '#a78bfa', '#f97316', '#22c55e']
+    colors.forEach((c, i) => {
+      const fall = ((frame + i * 2) % 6) * 1.25
+      rect(-0.5 + i * 2.5, -4 + fall, 0.5, 0.5, c)
+    })
+    return
+  }
+
+  if (reaction === 'love') {
+    // Hearts floating up from the crab.
+    const rise = (frame % 4) * 0.5
+    heart(rect, 1, -1 - rise, '#f472b6')
+    heart(rect, 8, -2.5 - ((frame + 2) % 4) * 0.5, '#fb7185')
+  }
+}
+
+type Rect = (x: number, y: number, w: number, h: number, color: string | number) => void
 
 function hat(rect: Rect, skin: Skin, frame: number, activity: Activity): void {
   if (skin.extra === 'propeller') {
@@ -269,5 +311,5 @@ export function toCells(px: Pixels): string {
 }
 
 /** A frame ready for a Raster or a blit. */
-export const crabCells = (skin: Skin, mood: Mood, activity: Activity, frame: number): string =>
-  toCells(crabPixels(skin, mood, activity, frame))
+export const crabCells = (skin: Skin, mood: Mood, activity: Activity, frame: number, reaction: Reaction = 'none'): string =>
+  toCells(crabPixels(skin, mood, activity, frame, reaction))

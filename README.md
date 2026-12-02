@@ -33,8 +33,11 @@ W aplikacji desktopowej (tam `/plugin` nie działa): **+** obok pola wiadomości
 | `/pet` | otwiera kraba (w terminalu animowany pixel-art) |
 | `/pet okno` | krab w małym okienku na pulpicie |
 | `/pet zamknij` | zamyka okienko |
+| `/pet poglaszcz` | głaszcze kraba 🥰 (w panelu jest też przycisk) |
 | `/pet-znajomi dolacz <adres-serwera>#<grupa> TwójNick` | dołącza do rankingu (linię z adresem i grupą dostaniesz od kogoś z grupy) |
 | `/pet-znajomi zaproszenie` | daje linię do wysłania kolejnej osobie |
+| `/pet-sync kod` | wysyła Twoją serię na serwer i daje kod dla drugiego komputera |
+| `/pet-sync dolacz <kod>` | na drugim komputerze: pobiera serię i od tej pory liczy ją wspólnie |
 
 Do rankingu idą tylko nick, tokeny i seria, nic więcej.
 
@@ -67,6 +70,45 @@ Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5
 
   `/pet-test` włącza i wyłącza tryb testowy: wszystkie skiny odblokowane, seria i rekord bez zmian.
 
+## ❄️ Mrożenie serii
+
+Za każde **7 dni serii** dostajesz jedno mrożenie (najwyżej **2** naraz). Jeden dzień bez 80% limitu zużywa mrożenie,
+a seria trwa dalej — w kalendarzu taki dzień jest niebieski. Dwa dni przerwy z rzędu albo przerwa bez mrożenia kończą serię.
+Mrożenia liczą się z historii limitów, więc na każdym Twoim komputerze wychodzi to samo.
+
+## 🏅 Osiągnięcia
+
+Pierwszy dzień, serie 3/7/14/30 dni, 100% limitu, 100 tys. / 1 mln / 10 mln tokenów jednego dnia, mrożenie, które uratowało serię,
+pierwsze miejsce w rankingu dnia, seria na dwóch komputerach i 10 głaskań. Nowe osiągnięcie pokazuje się jako powiadomienie,
+a wszystkie (też te zablokowane, z podpowiedzią) są w panelu w sekcji **Osiągnięcia**.
+
+## 🎉 Reakcje kraba
+
+| Co się stało | Krab |
+|---|---|
+| narzędzie zwróciło błąd | przestraszony: wykrzyknik i kropla potu 😱 |
+| udany `git commit` albo testy (npm/pnpm/yarn test, pytest, jest, vitest, cargo/go test, node --test) | skacze w konfetti 🎉 |
+| głaskanie (przycisk w panelu albo `/pet poglaszcz`) | serduszka 🥰 |
+
+Reakcja trwa ok. 2,5 s, w panelu, w terminalu i w okienku.
+
+## 💻 Seria na kilku komputerach
+
+Seria, rekord, tokeny i osiągnięcia są zapisane w Claude Code osobno na każdym komputerze (nie w repo — repo jest publiczne),
+więc sama instalacja na laptopie ich nie przeniesie. Przenosi je serwer rankingu:
+
+1. Na komputerze z serią: `/pet-sync kod` — wysyła historię na serwer (ten sam, co ranking) i pokazuje linię
+   `/pet-sync dolacz https://serwer#<klucz>`. Bez rankingu podaj serwer: `/pet-sync kod https://serwer`.
+2. Na laptopie: wklej tę linię. Laptop pobiera serię i od tej pory oba komputery liczą ją razem.
+
+Jak to się liczy: limit 5h jest jeden na konto, więc z każdego dnia bierzemy wyższy odczyt; tokeny są każdego komputera osobno,
+więc się sumują; rekord to najwyższy. W rankingu jesteś jednym wierszem (wspólne id).
+Synchronizacja co 5 minut i po każdej turze (najwyżej raz na minutę). `/pet-sync wyjdz` ją wyłącza.
+**Klucz działa jak hasło do Twojej serii** — nie wysyłaj go innym.
+
+Zmieniasz sposób instalacji (np. z folderu na marketplace)? Najpierw `/pet-sync kod`: wtedy seria jest też na serwerze
+i w razie czego wróci przez `/pet-sync dolacz`.
+
 ## Struktura
 
 ```
@@ -76,6 +118,8 @@ hooks/register.tsx           panel / UI kraba
 hooks/pet.ts                 logika serii, nastroju, skórek, tokenów i rysunki SVG
 hooks/pixel.ts               krab jako pixel-art dla terminala (Raster, półbloki ▀)
 hooks/window.ts              okienko na pulpicie: strona, state.js, komendy otwarcia na Mac/Linux/Windows
+.claude-plugin/marketplace.json  repo jako marketplace: /plugin install crab-pet --marketplace PiotrekPWP25/Claudy
+docs/vtuber-research.md      research: anime VTuber zamiast kraba (modele, licencje, biblioteki)
 tests/pet.test.tsx           testy moda
 types/index.d.ts             typy PetData, Activity, LimitWindow, Friends, Board
 server/server.mjs            kod serwera rankingu (Node 22+, SQLite, zero zależności)
@@ -104,8 +148,10 @@ i porównuje je ze znajomymi razem z serią limitów 5h: zakładki **Dziś** i *
   Schemat tabeli jest też w `server/schema.sql` (np. `sqlite3 claudy.db < schema.sql`). Pliku bazy nie ma w repo — to dane, nie kod.
 - Opcjonalnie `CLAUDY_TOKEN=…`: wtedy serwer wymaga tokenu, a zaproszenie ma postać `https://serwer#grupa#token`.
 - Wystaw go przez HTTPS za reverse proxy (np. Caddy: `ranking.example.com { reverse_proxy localhost:8787 }`).
-  Może siedzieć pod podścieżką (`https://example.com/crab`), byle proxy przekazywało `/score`, `/board`, `/health`.
-- API: `POST /score`, `GET /board?group=&today=`, `GET /health`.
+  Może siedzieć pod podścieżką (`https://example.com/crab`), byle proxy przekazywało `/score`, `/board`, `/sync/…`, `/health`.
+- API: `POST /score`, `GET /board?group=&today=`, `PUT /sync/<klucz>/<komputer>`, `GET /sync/<klucz>`, `GET /health`.
+- **Aktualizacja serwera** (dla `/pet-sync`): `git pull` i restart (`docker compose up -d --build`). Nowa tabela `devices` tworzy się sama,
+  stare wyniki zostają.
 
 **Komendy:**
 | Komenda | Co robi |
@@ -117,7 +163,7 @@ i porównuje je ze znajomymi razem z serią limitów 5h: zakładki **Dziś** i *
 
 Wysyłane są tylko: nick, losowe id komputera, tokeny z ostatnich 7 dni, seria i rekord — najwyżej raz na minutę.
 Kod grupy (i ewentualny token) działa jak hasło; bez kont, więc to zabawa dla znajomych, nie liga.
-Dwa komputery jednej osoby to dwa wiersze (różne id). Zwykły `http://` działa tylko dla `localhost`.
+Dwa komputery jednej osoby to dwa wiersze, chyba że połączysz je przez `/pet-sync` — wtedy jeden. Zwykły `http://` działa tylko dla `localhost`.
 
 ## Instalacja
 
