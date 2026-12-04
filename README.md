@@ -43,6 +43,85 @@ Do rankingu idą tylko nick, tokeny i seria, nic więcej.
 
 **Aktualizacja:** `claude plugin update crab-pet`, potem `/reload-plugins` w sesji (albo nowa sesja).
 
+## 📖 Poradnik: ranking ze znajomymi i kilka urządzeń
+
+W przykładach serwer to `https://claudy.example.com`, a grupa `Moja-Grupa` — podstaw swoje.
+Adres serwera dostaniesz od osoby, która go hostuje (albo postaw własny: [Ranking znajomych](#ranking-znajomych-)).
+
+### A. Zakładasz grupę (jesteś pierwszy)
+
+Grupy nie trzeba nigdzie rejestrować: powstaje, gdy ktoś pierwszy do niej dołączy.
+
+1. **Wymyśl nazwę grupy**, np. `Moja-Grupa` — do 40 znaków, najlepiej bez spacji i polskich znaków.
+   Nazwa działa jak hasło (kto ją zna, widzi ranking), więc nie dawaj `test`. **Wielkość liter ma znaczenie:** `Moja-Grupa` ≠ `moja-grupa`.
+2. **Dołącz** w Claude Code (nick do 20 znaków, tak będzie Cię widać w rankingu):
+   ```
+   /pet-znajomi dolacz https://claudy.example.com#Moja-Grupa TwójNick
+   ```
+   Odpowiedź `🦀 Dołączono do grupy „Moja-Grupa” jako TwójNick` znaczy, że gotowe.
+3. **Wyślij wynik od razu** (inaczej pójdzie sam po najbliższej odpowiedzi Claude'a):
+   ```
+   /pet-znajomi odswiez
+   ```
+4. **Weź link dla znajomych** i roześlij to, co pokaże:
+   ```
+   /pet-znajomi zaproszenie
+   ```
+
+### B. Dołączasz do grupy znajomego
+
+1. Zainstaluj Claudy ([szybki start](#-dla-znajomych-szybki-start), krok 1) i otwórz nową sesję.
+2. Wpisz linię od znajomego ze swoim nickiem:
+   ```
+   /pet-znajomi dolacz https://claudy.example.com#Moja-Grupa TwójNick
+   ```
+3. `/pet-znajomi odswiez` — i jesteś w rankingu.
+
+Samo otwarcie strony w przeglądarce **nie** dodaje Cię do rankingu — wyniki wysyła tylko Claudy po `/pet-znajomi dolacz`.
+
+### C. Ranking w przeglądarce 🌐
+
+Otwórz adres serwera z grupą po `#`: `https://claudy.example.com#Moja-Grupa` (albo sam adres i wpisz grupę na stronie).
+
+- **Dziś** i **Tydzień** — podium i lista: tokeny, seria 🔥, rekord. Odświeża się sama co minutę.
+- **Historia** (7 / 30 / 90 dni) — hala sław (kto wygrał najwięcej dni), wykres tokenów grupy, ranking każdego dnia.
+- **⬇ Pobierz CSV** — ranking z wybranego okresu do Excela.
+- Wpisz na stronie swój nick, żeby podświetlić swój wiersz („zmień” w prawym górnym rogu).
+
+### D. Kilka urządzeń (komputer + laptop) 💻💻
+
+Seria, rekord i tokeny są zapisane osobno na każdym urządzeniu. Łączy je `/pet-sync` przez ten sam serwer:
+
+1. **Na urządzeniu, które ma serię** (i jest już w rankingu):
+   ```
+   /pet-sync kod
+   ```
+   Pokaże linię `/pet-sync dolacz https://claudy.example.com#<długi-klucz>` — skopiuj ją.
+2. **Na każdym kolejnym urządzeniu:**
+   1. zainstaluj Claudy i otwórz nową sesję,
+   2. wklej skopiowaną linię `/pet-sync dolacz …`,
+   3. dołącz do rankingu **z tym samym nickiem**:
+      ```
+      /pet-znajomi dolacz https://claudy.example.com#Moja-Grupa TwójNick
+      ```
+
+Od tej pory urządzenia liczą razem: w rankingu jesteś **jednym wierszem**, tokeny się sumują,
+z limitu 5h liczy się wyższy odczyt dnia (limit jest jeden na konto), rekord to najwyższy.
+Synchronizacja co 5 minut i po każdej odpowiedzi (najwyżej raz na minutę). `/pet-sync wyjdz` ją wyłącza.
+
+> ⚠️ **Klucz z `/pet-sync kod` to hasło do Twojej serii** — nie wysyłaj go znajomym. Im dajesz tylko link do grupy.
+
+### E. Coś nie działa?
+
+| Objaw | Co zrobić |
+|---|---|
+| `/pet-znajomi` mówi „Nie należysz do żadnej grupy” | Nie dołączyłeś jeszcze: punkt A.2 albo B.2. |
+| Strona pokazuje „Dziś jeszcze nikt nic nie wysłał” | Nikt z grupy nie wysłał dziś wyniku: `/pet-znajomi odswiez`, potem odśwież stronę. Sprawdź też wielkość liter w nazwie grupy. |
+| Jestem w rankingu dwa razy | Dwa urządzenia bez `/pet-sync`: zrób punkt D. |
+| `/pet` albo `/pet-znajomi` „nie istnieje” | Claudy nie jest zainstalowany w tej sesji: zainstaluj go i otwórz **nową** sesję. |
+| W aplikacji desktopowej `/plugin` nie działa | Instaluj przez **+** obok pola wiadomości → **Plugins** → **Add marketplace** → `PiotrekPWP25/Claudy` → **Add plugin**. |
+| Strona pisze o tokenie | Serwer wymaga tokenu: poproś o pełne zaproszenie `https://serwer#grupa#token`. |
+
 Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5h.
 
 - **Seria limitów:** dzień liczy się do serii, gdy zużyjesz co najmniej **80% limitu 5h** (okno `five_hour` z `rateLimits` silnika, strefa Europe/Warsaw). Działa tylko na subskrypcji.
