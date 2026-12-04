@@ -90,3 +90,46 @@ test('sync keeps each device of one person and cleans what it stores', async t =
   const big = await put('44444444', { ...pc, nick: 'x'.repeat(70 * 1024) }).catch(() => ({ status: 413 }))
   assert.equal(big.status, 413)
 })
+
+test('history lists every day newest first, CSV exports it, and the page is served', async t => {
+  const { server, base, post } = await start()
+  t.after(() => server.close())
+
+  await post(score('aaaaaaaa', 'Ola', { [today]: 100, [shift(today, 1)]: 300 }, 2, 2))
+  await post(score('bbbbbbbb', '=Piotrek, "P"', { [today]: 500, [shift(today, 1)]: 10 }, 1, 1))
+
+  const q = `group=kraby&from=${shift(today, 6)}&to=${today}`
+  const got = await fetch(`${base}/history?${q}`).then(r => r.json())
+  assert.deepEqual(got.days.map(d => d.day), [today, shift(today, 1)])
+  assert.deepEqual(got.days[0].rows.map(r => r.tokens), [500, 100])
+  assert.equal(got.days[1].rows[0].nick, 'Ola')
+
+  const csv = await fetch(`${base}/export.csv?${q}`)
+  assert.match(csv.headers.get('content-type'), /text\/csv/)
+  const text = await csv.text()
+  const lines = text.replace(/^\uFEFF/, '').trim().split('\r\n')
+  assert.equal(lines[0], 'dzien,miejsce,nick,tokeny,seria')
+  // A nick that starts a formula is defused and quoted.
+  assert.equal(lines[1], `${today},1,"'=Piotrek, ""P""",500,1`)
+  assert.equal(lines.length, 5)
+
+  assert.equal((await fetch(`${base}/history?group=kraby&from=${shift(today, 100)}&to=${today}`)).status, 400)
+  assert.equal((await fetch(`${base}/history?group=kraby&from=${today}&to=${shift(today, 1)}`)).status, 400)
+
+  const page = await fetch(`${base}/`)
+  assert.equal(page.status, 200)
+  assert.match(page.headers.get('content-type'), /text\/html/)
+  assert.match(await page.text(), /Claudy/)
+})
+
+test('history and export need the token when the server has one', async t => {
+  const { server, base } = await start('sekret')
+  t.after(() => server.close())
+  const q = `group=kraby&from=${today}&to=${today}`
+
+  assert.equal((await fetch(`${base}/history?${q}`)).status, 401)
+  assert.equal((await fetch(`${base}/export.csv?${q}`)).status, 401)
+  assert.equal((await fetch(`${base}/history?${q}`, { headers: { authorization: 'Bearer sekret' } })).status, 200)
+  // The page itself holds no data, so it needs no token.
+  assert.equal((await fetch(`${base}/`)).status, 200)
+})

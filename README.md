@@ -124,6 +124,7 @@ tests/pet.test.tsx           testy moda
 types/index.d.ts             typy PetData, Activity, LimitWindow, Friends, Board
 server/server.mjs            kod serwera rankingu (Node 22+, SQLite, zero zależności)
 server/server.test.mjs       testy serwera (node --test)
+server/public/index.html     strona z rankingiem pod adresem serwera (dziś, tydzień, historia, CSV)
 server/Dockerfile, docker-compose.yml
 ```
 
@@ -148,10 +149,17 @@ i porównuje je ze znajomymi razem z serią limitów 5h: zakładki **Dziś** i *
   Schemat tabeli jest też w `server/schema.sql` (np. `sqlite3 claudy.db < schema.sql`). Pliku bazy nie ma w repo — to dane, nie kod.
 - Opcjonalnie `CLAUDY_TOKEN=…`: wtedy serwer wymaga tokenu, a zaproszenie ma postać `https://serwer#grupa#token`.
 - Wystaw go przez HTTPS za reverse proxy (np. Caddy: `ranking.example.com { reverse_proxy localhost:8787 }`).
-  Może siedzieć pod podścieżką (`https://example.com/crab`), byle proxy przekazywało `/score`, `/board`, `/sync/…`, `/health`.
-- API: `POST /score`, `GET /board?group=&today=`, `PUT /sync/<klucz>/<komputer>`, `GET /sync/<klucz>`, `GET /health`.
-- **Aktualizacja serwera** (dla `/pet-sync`): `git pull` i restart (`docker compose up -d --build`). Nowa tabela `devices` tworzy się sama,
-  stare wyniki zostają.
+  Może siedzieć pod podścieżką (`https://example.com/crab/`), byle proxy przekazywało `/`, `/score`, `/board`, `/history`, `/export.csv`, `/sync/…`, `/health`.
+- API: `POST /score`, `GET /board?group=&today=`, `GET /history?group=&from=&to=` (do 93 dni), `GET /export.csv?group=&from=&to=`,
+  `PUT /sync/<klucz>/<komputer>`, `GET /sync/<klucz>`, `GET /health`.
+- **Aktualizacja serwera**: `git pull` i restart (`docker compose up -d --build`). Nowe tabele tworzą się same, stare wyniki zostają.
+
+**Strona z rankingiem** 🌐 — pod samym adresem serwera (np. `https://serwer/`) jest strona:
+podium i lista na **dziś** i **tydzień**, a w **Historii** (7 / 30 / 90 dni) hala sław (kto wygrał najwięcej dni),
+wykres tokenów grupy dzień po dniu, ranking każdego dnia i przycisk **Pobierz CSV** (otwiera się w Excelu).
+Otwórz ją linkiem z zaproszenia (`https://serwer#grupa` albo `https://serwer#grupa#token`) albo wpisz grupę na stronie;
+przeglądarka zapamięta grupę, a token nie zostaje w pasku adresu. Historia to zapisane wyniki dzienne z bazy,
+więc obejmuje wszystko od momentu, gdy ktoś zaczął wysyłać wyniki. Odświeża się sama co minutę.
 
 **Komendy:**
 | Komenda | Co robi |

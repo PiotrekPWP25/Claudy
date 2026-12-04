@@ -1,6 +1,7 @@
 FROM node:22-alpine
 WORKDIR /app
 COPY server.mjs ./
+COPY public ./public
 ENV PORT=8787 CLAUDY_DB=/data/claudy.db NODE_NO_WARNINGS=1
 VOLUME /data
 EXPOSE 8787

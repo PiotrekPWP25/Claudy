@@ -5,9 +5,13 @@
 //   PUT  /sync/<klucz>/<urządzenie>  { limits, tokens, best, personId, nick?, earned? }  (seria jednej osoby na wielu komputerach)
 //   GET  /sync/<klucz>  →  { devices: { <urządzenie>: dane } }
 //   GET  /health →  { ok: true }
+//   GET  /       →  strona z rankingiem (public/index.html); grupa i token z adresu: https://serwer/#grupa#token
+//   GET  /history?group=X&from=YYYY-MM-DD&to=YYYY-MM-DD  →  { days: [{ day, rows: [...] }] }  (max 93 dni, najnowszy pierwszy)
+//   GET  /export.csv?group=X&from=…&to=…  →  ranking każdego dnia jako CSV (dzień, miejsce, nick, tokeny, seria)
 //
 // Zmienne: PORT (8787), CLAUDY_DB (./claudy.db, ":memory:" w testach), CLAUDY_TOKEN (opcjonalny: wymagany Bearer).
 
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
@@ -19,6 +23,7 @@ const MAX_SYNC_BODY = 64 * 1024
 const SYNC_KEY = /^[0-9a-f]{32}$/
 const MAX_SYNC_DAYS = 400
 const RATE_PER_MIN = 30
+const MAX_HISTORY_DAYS = 93
 
 const count = value => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), 1e12) : 0)
 
@@ -224,7 +229,65 @@ export function board(db, group, today) {
   }
 }
 
-export function makeServer({ db, token }) {
+/** Days between `from` and `to`, both included; 0 when `to` is before `from`. */
+function span(from, to) {
+  const ms = Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)
+  return ms < 0 ? 0 : Math.round(ms / 86400000) + 1
+}
+
+/** Each day's ranking in the group between `from` and `to`, newest day first, most tokens first. */
+export function history(db, group, from, to) {
+  const rows = db
+    .prepare(
+      `SELECT id, nick, day, tokens, COALESCE(streak, 0) AS streak FROM scores
+       WHERE grp = ? AND day BETWEEN ? AND ? AND tokens > 0 ORDER BY day DESC, tokens DESC`,
+    )
+    .all(group, from, to)
+  const days = []
+
+  for (const r of rows) {
+    if (days.at(-1)?.day !== r.day) {
+      days.push({ day: r.day, rows: [] })
+    }
+
+    days.at(-1).rows.push({ id: r.id, nick: r.nick, tokens: r.tokens, streak: r.streak })
+  }
+
+  return { days }
+}
+
+/** A CSV field: quoted when it holds a comma, quote or line break; a leading = + - @ is defused for spreadsheets. */
+function csvField(value) {
+  let text = String(value)
+
+  if (/^[=+\-@]/.test(text)) {
+    text = `'${text}`
+  }
+
+  return /[",\r\n;]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+/** The history as CSV, one row per person per day; starts with a BOM so Excel reads Polish letters. */
+export function historyCsv(result) {
+  const lines = ['dzien,miejsce,nick,tokeny,seria']
+
+  for (const { day, rows } of result.days) {
+    rows.forEach((r, i) => lines.push([day, i + 1, r.nick, r.tokens, r.streak].map(csvField).join(',')))
+  }
+
+  return `﻿${lines.join('\r\n')}\r\n`
+}
+
+/** The leaderboard page, read once; the server still answers its API without it. */
+function loadPage() {
+  try {
+    return readFileSync(new URL('./public/index.html', import.meta.url))
+  } catch {
+    return undefined
+  }
+}
+
+export function makeServer({ db, token, page = loadPage() }) {
   const hits = new Map()
 
   const send = (res, status, value) => {
@@ -237,6 +300,18 @@ export function makeServer({ db, token }) {
 
     if (req.method === 'GET' && url.pathname === '/health') {
       return send(res, 200, { ok: true })
+    }
+
+    // The page holds no data: the group and token stay in the address's #fragment, read by the page.
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html') && page !== undefined) {
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-cache',
+        'content-security-policy':
+          "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        'referrer-policy': 'no-referrer',
+      })
+      return res.end(page)
     }
 
     // At most RATE_PER_MIN requests a minute from one address.
@@ -267,6 +342,36 @@ export function makeServer({ db, token }) {
       }
 
       return send(res, 200, board(db, group.slice(0, 40), today))
+    }
+
+    if (req.method === 'GET' && (url.pathname === '/history' || url.pathname === '/export.csv')) {
+      const group = url.searchParams.get('group') ?? ''
+      const from = url.searchParams.get('from') ?? ''
+      const to = url.searchParams.get('to') ?? ''
+
+      if (!group || !DAY.test(from) || !DAY.test(to)) {
+        return send(res, 400, { error: 'brak group/from/to' })
+      }
+
+      const days = span(from, to)
+
+      if (days === 0 || days > MAX_HISTORY_DAYS) {
+        return send(res, 400, { error: `zakres od 1 do ${MAX_HISTORY_DAYS} dni` })
+      }
+
+      const result = history(db, group.slice(0, 40), from, to)
+
+      if (url.pathname === '/history') {
+        return send(res, 200, result)
+      }
+
+      const name = `claudy-${group.slice(0, 40).replace(/[^a-zA-Z0-9_-]/g, '_')}-${from}-${to}.csv`
+      res.writeHead(200, {
+        'content-type': 'text/csv; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-disposition': `attachment; filename="${name}"`,
+      })
+      return res.end(historyCsv(result))
     }
 
     // Reads a JSON body of at most `limit` bytes, then calls `done` with it.

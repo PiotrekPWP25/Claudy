@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Claudy · ranking</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 14 11' shape-rendering='crispEdges'%3E%3Crect x='0' y='1' width='2' height='2' fill='%2322c55e'/%3E%3Crect x='10' y='1' width='2' height='2' fill='%2322c55e'/%3E%3Crect x='2' y='3' width='8' height='4' fill='%2322c55e'/%3E%3Crect x='4' y='4' width='1' height='1' fill='%23fff'/%3E%3Crect x='7' y='4' width='1' height='1' fill='%23fff'/%3E%3Crect x='2' y='7' width='1' height='2' fill='%2315803d'/%3E%3Crect x='9' y='7' width='1' height='2' fill='%2315803d'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #000000;
+    --panel: #0b0d0b;
+    --panel-2: #121512;
+    --line: #1f261f;
+    --line-2: #2a332a;
+    --text: #ffffff;
+    --text-2: #c9d3c9;
+    --muted: #8b968b;
+    --green: #22c55e;
+    --green-hi: #4ade80;
+    --green-lo: #14532d;
+    --gold: #facc15;
+    --silver: #cbd5e1;
+    --bronze: #d97745;
+    --red: #ef4444;
+    --pixel: 'Pixelify Sans', ui-monospace, monospace;
+    --mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    --sans: 'IBM Plex Sans', system-ui, 'Segoe UI', sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font: 15px/1.5 var(--sans); min-height: 100vh; }
+  button, input, select { font: inherit; color: inherit; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+
+  header { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .logo { width: 56px; height: 46px; flex: none; }
+  h1 { font: 700 30px/1 var(--pixel); margin: 0; letter-spacing: 0.5px; }
+  h1 span { color: var(--green); }
+  .group-chip { margin-left: auto; display: flex; align-items: center; gap: 8px; font: 13px var(--mono); color: var(--text-2); }
+  .group-chip b { color: var(--green-hi); font-weight: 600; }
+  .ghost { background: none; border: 1px solid var(--line-2); border-radius: 4px; padding: 5px 10px; cursor: pointer; color: var(--text-2); }
+  .ghost:hover { border-color: var(--green); color: var(--text); }
+  .ghost:focus-visible, .tab:focus-visible, .primary:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--green-hi); outline-offset: 2px; }
+
+  nav.tabs { display: flex; gap: 4px; margin: 28px 0 20px; border-bottom: 1px solid var(--line); }
+  .tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 16px; cursor: pointer; color: var(--muted); font: 500 18px var(--pixel); margin-bottom: -1px; }
+  .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--green); }
+  .tab:hover { color: var(--text); }
+  .status { margin-left: auto; align-self: center; font: 12px var(--mono); color: var(--muted); }
+
+  /* podium */
+  .podium { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: end; gap: 10px; margin: 8px 0 28px; }
+  .step { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+  .step .nick { font: 600 15px var(--sans); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step .tok { font: 13px var(--mono); color: var(--text-2); }
+  .block { width: 100%; border: 1px solid var(--line-2); border-bottom: 0; border-radius: 4px 4px 0 0; display: grid; place-items: center; font: 700 34px var(--pixel); background: var(--panel-2); }
+  .p1 .block { height: 120px; color: var(--gold); border-color: #5c4d0f; background: linear-gradient(#1a1705, var(--panel-2)); }
+  .p2 .block { height: 88px; color: var(--silver); }
+  .p3 .block { height: 64px; color: var(--bronze); }
+  .p1 .crab { width: 64px; } .p2 .crab, .p3 .crab { width: 48px; }
+  .step.empty { opacity: 0.25; }
+
+  /* rows */
+  .list { display: flex; flex-direction: column; gap: 6px; }
+  .row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+  .row.me { border-color: var(--green-lo); }
+  .row .rank { font: 700 18px var(--pixel); color: var(--muted); text-align: right; }
+  .row .who { min-width: 0; }
+  .row .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar { height: 6px; background: var(--panel-2); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--green); border-radius: 3px; }
+  .row .nums { text-align: right; font: 14px var(--mono); white-space: nowrap; }
+  .row .nums small { display: block; color: var(--muted); font-size: 12px; }
+  .fire { color: #fb923c; }
+
+  /* history */
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 18px; }
+  .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 4px; overflow: hidden; }
+  .seg button { background: none; border: 0; padding: 6px 12px; cursor: pointer; color: var(--text-2); font: 13px var(--mono); }
+  .seg button + button { border-left: 1px solid var(--line-2); }
+  .seg button[aria-pressed="true"] { background: var(--green-lo); color: var(--text); }
+  .primary { background: var(--green); color: #031a0b; border: 0; border-radius: 4px; padding: 7px 14px; font-weight: 600; cursor: pointer; }
+  .primary:hover { background: var(--green-hi); }
+  .primary:disabled { opacity: 0.5; cursor: default; }
+  .toolbar .primary { margin-left: auto; }
+  h2 { font: 500 20px var(--pixel); margin: 28px 0 12px; }
+  h2:first-child { margin-top: 0; }
+  .fame { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; }
+  .card .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .big { font: 700 26px var(--pixel); color: var(--gold); }
+  .card .sub { font: 12px var(--mono); color: var(--muted); }
+  .chart { width: 100%; height: 140px; display: block; }
+  .chart rect.day { fill: var(--green-lo); }
+  .chart rect.day.top { fill: var(--green); }
+  .axis { display: flex; justify-content: space-between; font: 12px var(--mono); color: var(--muted); margin-top: -10px; }
+  details.day { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; margin-bottom: 6px; }
+  details.day summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 12px; padding: 10px 14px; align-items: center; }
+  details.day summary::-webkit-details-marker { display: none; }
+  details.day summary .date { font: 13px var(--mono); color: var(--text-2); }
+  details.day summary .winner { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details.day summary .winner::before { content: '👑 '; }
+  details.day summary .total { font: 13px var(--mono); color: var(--muted); }
+  details.day[open] summary { border-bottom: 1px solid var(--line); }
+  details.day ol { margin: 0; padding: 8px 14px 12px 44px; font-size: 14px; }
+  details.day li { padding: 2px 0; }
+  details.day li span { float: right; font: 13px var(--mono); color: var(--text-2); }
+
+  .empty-state { text-align: center; padding: 48px 16px; color: var(--muted); }
+  .empty-state .crab { width: 72px; opacity: 0.7; }
+  .error { border: 1px solid #5b1b1b; background: #140707; color: #fca5a5; border-radius: 4px; padding: 10px 14px; margin-bottom: 16px; font-size: 14px; }
+
+  /* join */
+  .join { max-width: 520px; margin: 48px auto 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 24px; }
+  .join h2 { margin-top: 0; }
+  .join p { color: var(--text-2); margin: 0 0 16px; font-size: 14px; }
+  .join label { display: block; font: 12px var(--mono); color: var(--muted); margin: 12px 0 4px; }
+  .join input { width: 100%; background: var(--bg); border: 1px solid var(--line-2); border-radius: 4px; padding: 9px 11px; font: 14px var(--mono); }
+  .join .primary { margin-top: 18px; width: 100%; padding: 10px; }
+  .join code { font: 12px var(--mono); color: var(--green-hi); }
+
+  [hidden] { display: none !important; }
+  @media (max-width: 560px) {
+    h1 { font-size: 24px; }
+    .group-chip { margin-left: 0; width: 100%; }
+    .tab { padding: 8px 10px; font-size: 16px; }
+    .status { width: 100%; text-align: right; }
+    nav.tabs { flex-wrap: wrap; }
+    .p1 .block { height: 96px; } .p2 .block { height: 70px; } .p3 .block { height: 52px; }
+    details.day summary { grid-template-columns: 88px minmax(0, 1fr); }
+    details.day summary .total { display: none; }
+    .toolbar .primary { margin-left: 0; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .crab .claw { transform-box: fill-box; transform-origin: 50% 100%; animation: wave 1.6s ease-in-out infinite; }
+    .crab .claw.r { animation-delay: 0.2s; }
+    @keyframes wave { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-14deg); } }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg class="logo crab" viewBox="-1 -1 14 11" shape-rendering="crispEdges" aria-hidden="true"></svg>
+    <h1>Claudy <span>ranking</span></h1>
+    <div class="group-chip" id="chip" hidden>grupa <b id="chip-name"></b> <button class="ghost" id="leave" type="button">zmień</button></div>
+  </header>
+
+  <section class="join" id="join" hidden>
+    <h2>Dołącz do rankingu</h2>
+    <p>Wklej zaproszenie, które daje <code>/pet-znajomi zaproszenie</code>, albo wpisz samą nazwę grupy.</p>
+    <form id="join-form">
+      <label for="invite">Zaproszenie lub grupa</label>
+      <input id="invite" autocomplete="off" spellcheck="false" placeholder="https://serwer#grupa  albo  grupa">
+      <label for="token">Token (tylko jeśli serwer go wymaga)</label>
+      <input id="token" autocomplete="off" spellcheck="false" type="password">
+      <label for="nick">Twój nick (opcjonalnie, żeby podświetlić Twój wiersz)</label>
+      <input id="nick" autocomplete="off" spellcheck="false" maxlength="20">
+      <button class="primary" type="submit">Pokaż ranking</button>
+    </form>
+  </section>
+
+  <main id="app" hidden>
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="today" aria-selected="true">Dziś</button>
+      <button class="tab" role="tab" data-tab="week" aria-selected="false">Tydzień</button>
+      <button class="tab" role="tab" data-tab="history" aria-selected="false">Historia</button>
+      <span class="status" id="status"></span>
+    </nav>
+    <div id="error" class="error" hidden></div>
+
+    <section id="board-view">
+      <div class="podium" id="podium"></div>
+      <div class="list" id="list"></div>
+    </section>
+
+    <section id="history-view" hidden>
+      <div class="toolbar">
+        <div class="seg" id="range">
+          <button type="button" data-days="7" aria-pressed="false">7 dni</button>
+          <button type="button" data-days="30" aria-pressed="true">30 dni</button>
+          <button type="button" data-days="90" aria-pressed="false">90 dni</button>
+        </div>
+        <button class="primary" id="csv" type="button">⬇ Pobierz CSV</button>
+      </div>
+      <div id="history"></div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  'use strict'
+
+  const $ = id => document.getElementById(id)
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag)
+    if (cls) node.className = cls
+    if (text !== undefined) node.textContent = text
+    return node
+  }
+
+  // ---- the crab, the same 12×9 grid as the mod's ----
+  const CRAB = (body = '#22c55e', shade = '#15803d') => `
+    <g class="claw"><rect x="0" y="1" width="2" height="2" fill="${body}"/><rect x="1" y="3" width="1" height="1" fill="${shade}"/></g>
+    <g class="claw r"><rect x="10" y="1" width="2" height="2" fill="${body}"/><rect x="10" y="3" width="1" height="1" fill="${shade}"/></g>
+    <rect x="2" y="3" width="8" height="4" fill="${body}"/>
+    <rect x="4" y="2" width="1" height="1" fill="${body}"/><rect x="7" y="2" width="1" height="1" fill="${body}"/>
+    <rect x="4" y="4" width="1" height="1" fill="#fff"/><rect x="7" y="4" width="1" height="1" fill="#fff"/>
+    <rect x="3" y="6" width="6" height="1" fill="${shade}"/>
+    <rect x="2" y="7" width="1" height="2" fill="${shade}"/><rect x="4" y="7" width="1" height="2" fill="${shade}"/>
+    <rect x="6" y="7" width="1" height="2" fill="${shade}"/><rect x="9" y="7" width="1" height="2" fill="${shade}"/>`
+  const crabSvg = (body, shade) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '-1 -1 14 11')
+    svg.setAttribute('shape-rendering', 'crispEdges')
+    svg.setAttribute('class', 'crab')
+    svg.setAttribute('aria-hidden', 'true')
+    svg.innerHTML = CRAB(body, shade)
+    return svg
+  }
+  document.querySelector('header .logo').innerHTML = CRAB()
+
+  // ---- days, in Poland like the mod ----
+  const dayKey = (ms = Date.now()) => {
+    try {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms))
+    } catch {
+      return new Date(ms).toISOString().slice(0, 10)
+    }
+  }
+  const shift = (key, n) => {
+    const [y, m, d] = key.split('-').map(Number)
+    return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10)
+  }
+  const prettyDay = key => {
+    const [y, m, d] = key.split('-').map(Number)
+    return new Intl.DateTimeFormat('pl-PL', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)))
+  }
+  const tokens = n => {
+    if (n >= 1e9) return `${(n / 1e9).toFixed(1).replace('.', ',')} mld`
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace('.', ',')} mln`
+    if (n >= 1e3) return `${Math.round(n / 1e3)} tys.`
+    return String(n)
+  }
+  const days = n => (n === 1 ? '1 dzień' : `${n} dni`)
+
+  // ---- who: group, token, nick (from the #fragment, kept in this browser) ----
+  const KEY = 'claudy-ranking'
+  const saved = () => {
+    try { return JSON.parse(localStorage.getItem(KEY) || 'null') } catch { return null }
+  }
+  const remember = value => {
+    try { value ? localStorage.setItem(KEY, JSON.stringify(value)) : localStorage.removeItem(KEY) } catch {}
+  }
+  /** "https://serwer#grupa#token", "#grupa#token" or "grupa" → { group, token }. */
+  const parseInvite = text => {
+    const raw = text.trim()
+    const parts = (raw.includes('#') ? raw.slice(raw.indexOf('#') + 1) : raw).split('#')
+    return { group: decodeURIComponent(parts[0] || '').trim().slice(0, 40), token: decodeURIComponent(parts[1] || '').trim() }
+  }
+
+  let me = null
+  const fromHash = location.hash.length > 1 ? parseInvite(location.hash) : null
+
+  if (fromHash && fromHash.group) {
+    const old = saved()
+    me = { group: fromHash.group, token: fromHash.token || (old && old.group === fromHash.group ? old.token : ''), nick: old && old.group === fromHash.group ? old.nick || '' : '' }
+    remember(me)
+    // Keep the group in the address (to bookmark), never the token.
+    history.replaceState(null, '', `#${encodeURIComponent(me.group)}`)
+  } else {
+    me = saved()
+  }
+
+  // ---- talking to the server ----
+  // The API sits beside the page, also when a proxy serves the server under a sub-path (https://host/crab/).
+  const BASE = location.pathname.replace(/index\.html$/, '').replace(/\/?$/, '/')
+  const api = async path => {
+    const headers = me && me.token ? { authorization: `Bearer ${me.token}` } : {}
+    const reply = await fetch(BASE + path.replace(/^\//, ''), { headers, cache: 'no-store' })
+    if (reply.status === 401) throw new Error('Serwer wymaga tokenu. Kliknij „zmień” i wklej pełne zaproszenie z tokenem.')
+    if (reply.status === 429) throw new Error('Za dużo odświeżeń. Spróbuj za minutę.')
+    if (!reply.ok) throw new Error(`Serwer odpowiedział błędem ${reply.status}.`)
+    return reply
+  }
+  const showError = text => {
+    $('error').hidden = !text
+    $('error').textContent = text || ''
+  }
+
+  // ---- today / week ----
+  let tab = 'today'
+  let board = null
+  let boardDay = ''
+
+  const isMe = nick => me && me.nick && nick.toLowerCase() === me.nick.toLowerCase()
+
+  function drawBoard() {
+    const rows = board ? board[tab === 'week' ? 'week' : 'today'] : []
+    const podium = $('podium')
+    const list = $('list')
+    podium.replaceChildren()
+    list.replaceChildren()
+
+    if (!board) return
+
+    if (rows.length === 0) {
+      const empty = el('div', 'empty-state')
+      empty.append(crabSvg('#2a332a', '#1f261f'), el('p', '', tab === 'week' ? 'Nikt jeszcze nie wysłał wyniku w tym tygodniu.' : 'Dziś jeszcze nikt nic nie wysłał. Krab czeka.'))
+      list.append(empty)
+      return
+    }
+
+    // 2nd, 1st, 3rd on the podium.
+    const skins = [['#facc15', '#a16207'], ['#cbd5e1', '#64748b'], ['#d97745', '#9a3412']]
+    for (const place of [1, 0, 2]) {
+      const r = rows[place]
+      const step = el('div', `step p${place + 1}${r ? '' : ' empty'}`)
+      if (r) {
+        step.append(crabSvg(...skins[place]), el('div', 'nick', r.nick), el('div', 'tok', `${tokens(r.tokens)} tok.`))
+      }
+      step.append(el('div', 'block', String(place + 1)))
+      podium.append(step)
+    }
+
+    const top = rows[0].tokens || 1
+    rows.forEach((r, i) => {
+      const row = el('div', `row${isMe(r.nick) ? ' me' : ''}`)
+      const who = el('div', 'who')
+      who.append(el('div', 'name', r.nick))
+      const bar = el('div', 'bar')
+      const fill = el('i')
+      fill.style.width = `${Math.max(2, Math.round((r.tokens / top) * 100))}%`
+      bar.append(fill)
+      who.append(bar)
+      const nums = el('div', 'nums', `${tokens(r.tokens)} tok.`)
+      const streak = el('small')
+      streak.append(el('span', 'fire', '🔥 '), document.createTextNode(`${days(r.streak)} · rekord ${days(r.best)}`))
+      nums.append(streak)
+      row.append(el('div', 'rank', String(i + 1)), who, nums)
+      list.append(row)
+    })
+  }
+
+  async function loadBoard() {
+    boardDay = dayKey()
+    try {
+      const reply = await api(`/board?group=${encodeURIComponent(me.group)}&today=${boardDay}`)
+      board = await reply.json()
+      showError('')
+      $('status').textContent = `odświeżono ${new Date().toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`
+    } catch (err) {
+      showError(err.message)
+    }
+    drawBoard()
+  }
+
+  // ---- history ----
+  let range = 30
+  let past = null
+
+  function drawHistory() {
+    const box = $('history')
+    box.replaceChildren()
+    if (!past) return
+
+    if (past.days.length === 0) {
+      const empty = el('div', 'empty-state')
+      empty.append(crabSvg('#2a332a', '#1f261f'), el('p', '', 'Brak wyników w tym okresie.'))
+      box.append(empty)
+      return
+    }
+
+    // Hall of fame: days won, tokens in all, best single day.
+    const people = new Map()
+    for (const d of past.days) {
+      d.rows.forEach((r, i) => {
+        const p = people.get(r.id) || { nick: r.nick, wins: 0, total: 0, bestDay: 0, bestStreak: 0 }
+        p.nick = p.nick || r.nick
+        if (i === 0) p.wins += 1
+        p.total += r.tokens
+        p.bestDay = Math.max(p.bestDay, r.tokens)
+        p.bestStreak = Math.max(p.bestStreak, r.streak || 0)
+        people.set(r.id, p)
+      })
+    }
+    const fame = [...people.values()].sort((a, b) => b.wins - a.wins || b.total - a.total)
+
+    box.append(el('h2', '', '🏆 Hala sław'))
+    const grid = el('div', 'fame')
+    fame.forEach((p, i) => {
+      const card = el('div', 'card')
+      card.append(
+        el('div', 'name', `${i === 0 ? '👑 ' : ''}${p.nick}`),
+        el('div', 'big', `${p.wins}×`),
+        el('div', 'sub', `wygranych dni · ${tokens(p.total)} tok. razem`),
+        el('div', 'sub', `najlepszy dzień ${tokens(p.bestDay)} · seria do ${days(p.bestStreak)}`),
+      )
+      grid.append(card)
+    })
+    box.append(grid)
+
+    // Tokens of the whole group per day, oldest left.
+    box.append(el('h2', '', '📈 Tokeny grupy dzień po dniu'))
+    const today = dayKey()
+    const totals = new Map(past.days.map(d => [d.day, d.rows.reduce((s, r) => s + r.tokens, 0)]))
+    const count = range
+    const max = Math.max(1, ...totals.values())
+    const W = 900, H = 126, gap = 2, bw = (W - gap * (count - 1)) / count
+    let bars = ''
+    for (let i = 0; i < count; i += 1) {
+      const key = shift(today, count - 1 - i)
+      const v = totals.get(key) || 0
+      const h = v === 0 ? 0 : Math.max(2, Math.round((v / max) * (H - 18)))
+      bars += `<rect class="day${v === max ? ' top' : ''}" x="${(i * (bw + gap)).toFixed(1)}" y="${H - 14 - h}" width="${bw.toFixed(1)}" height="${h}"><title>${prettyDay(key)}: ${tokens(v)} tok.</title></rect>`
+    }
+    const chart = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    chart.setAttribute('class', 'chart')
+    chart.setAttribute('viewBox', `0 0 ${W} ${H}`)
+    chart.setAttribute('preserveAspectRatio', 'none')
+    chart.setAttribute('role', 'img')
+    chart.setAttribute('aria-label', 'Tokeny całej grupy w kolejnych dniach')
+    chart.innerHTML = bars
+    const axis = el('div', 'axis')
+    axis.append(el('span', '', prettyDay(shift(today, count - 1))), el('span', '', 'dziś'))
+    box.append(chart, axis)
+
+    // Every day's ranking.
+    box.append(el('h2', '', '📅 Dzień po dniu'))
+    for (const d of past.days) {
+      const item = el('details', 'day')
+      const summary = el('summary')
+      const total = d.rows.reduce((s, r) => s + r.tokens, 0)
+      summary.append(el('span', 'date', prettyDay(d.day)), el('span', 'winner', d.rows[0].nick), el('span', 'total', `${d.rows.length} os. · ${tokens(total)} tok.`))
+      const ol = el('ol')
+      for (const r of d.rows) {
+        const li = el('li', '', r.nick)
+        li.append(el('span', '', `${tokens(r.tokens)} tok. · 🔥 ${r.streak}`))
+        ol.append(li)
+      }
+      item.append(summary, ol)
+      box.append(item)
+    }
+  }
+
+  const rangeQuery = () => {
+    const to = dayKey()
+    return `group=${encodeURIComponent(me.group)}&from=${shift(to, range - 1)}&to=${to}`
+  }
+
+  async function loadHistory() {
+    try {
+      const reply = await api(`/history?${rangeQuery()}`)
+      past = await reply.json()
+      showError('')
+    } catch (err) {
+      showError(err.message)
+    }
+    drawHistory()
+  }
+
+  $('range').addEventListener('click', event => {
+    const button = event.target.closest('button[data-days]')
+    if (!button) return
+    range = Number(button.dataset.days)
+    for (const b of $('range').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === button))
+    loadHistory()
+  })
+
+  $('csv').addEventListener('click', async () => {
+    const button = $('csv')
+    button.disabled = true
+    try {
+      const reply = await api(`/export.csv?${rangeQuery()}`)
+      const blob = await reply.blob()
+      const link = el('a')
+      link.href = URL.createObjectURL(blob)
+      link.download = `claudy-${me.group.replace(/[^a-zA-Z0-9_-]/g, '_')}-${range}dni-${dayKey()}.csv`
+      document.body.append(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000)
+    } catch (err) {
+      showError(err.message)
+    } finally {
+      button.disabled = false
+    }
+  })
+
+  // ---- tabs, join, refresh ----
+  function selectTab(name) {
+    tab = name
+    for (const t of document.querySelectorAll('.tab')) t.setAttribute('aria-selected', String(t.dataset.tab === name))
+    $('board-view').hidden = name === 'history'
+    $('history-view').hidden = name !== 'history'
+    if (name === 'history') loadHistory()
+    else drawBoard()
+  }
+  for (const t of document.querySelectorAll('.tab')) t.addEventListener('click', () => selectTab(t.dataset.tab))
+
+  function start() {
+    $('join').hidden = true
+    $('app').hidden = false
+    $('chip').hidden = false
+    $('chip-name').textContent = me.group
+    document.title = `Claudy · ${me.group}`
+    loadBoard()
+  }
+
+  function showJoin() {
+    $('app').hidden = true
+    $('chip').hidden = true
+    $('join').hidden = false
+    $('invite').value = me ? me.group : ''
+    $('token').value = ''
+    $('nick').value = me ? me.nick || '' : ''
+    $('invite').focus()
+  }
+
+  $('join-form').addEventListener('submit', event => {
+    event.preventDefault()
+    const invite = parseInvite($('invite').value)
+    if (!invite.group) {
+      $('invite').focus()
+      return
+    }
+    me = { group: invite.group, token: $('token').value.trim() || invite.token, nick: $('nick').value.trim().slice(0, 20) }
+    remember(me)
+    history.replaceState(null, '', `#${encodeURIComponent(me.group)}`)
+    board = null
+    past = null
+    start()
+  })
+
+  $('leave').addEventListener('click', showJoin)
+
+  // Refresh once a minute while the page is on screen; a new day starts a new board.
+  setInterval(() => {
+    if (document.hidden || !me || $('app').hidden) return
+    if (tab === 'history') loadHistory()
+    else loadBoard()
+  }, 60000)
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && me && !$('app').hidden && tab !== 'history') loadBoard()
+  })
+
+  if (me && me.group) start()
+  else showJoin()
+})()
+</script>
+</body>
+</html>
