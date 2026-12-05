@@ -36,8 +36,11 @@ import {
   reactionFor,
   recentTokens,
   recordLimit,
+  fives,
+  recordWindow,
   shiftDay,
   skinCommand,
+  windowKey,
   streak,
   streakInfo,
   syncInviteOf,
@@ -166,7 +169,7 @@ async function windowState($: EngineInterface): Promise<WindowState> {
 
   return {
     svg: petSvg(skin, feeling, 220, false, doing, react),
-    title: `🦀 ${skin.name} · 🔥 ${days} ${days === 1 ? 'dzień' : 'dni'}`,
+    title: `🦀 ${skin.name} · 🔥 ${days} ${days === 1 ? 'dzień' : 'dni'} · ⚡ ${fives(data)}`,
     text: lines.join('\n'),
   }
 }
@@ -193,10 +196,14 @@ async function measure($: EngineInterface, limits: readonly SessionRateLimit[]):
   const today = dayKey(await $.clock.now())
   // Re-read the store: another session may have recorded meanwhile.
   const before = await load($)
-  const recorded = recordLimit(before, today, reading.percentUsed)
+  const recorded = recordWindow(recordLimit(before, today, reading.percentUsed), windowKey(reading.resetsAt), reading.percentUsed)
 
   if (recorded === before) {
     return
+  }
+
+  if (fives(recorded) > fives(before)) {
+    $.ui.toast(`⚡ Okno 5h wyciśnięte! Licznik okien: ${fives(mergeDevices(recorded, await read($, remote), today))}`)
   }
 
   // The record counts the streak your other computers helped build, too.
@@ -270,6 +277,7 @@ async function push($: EngineInterface): Promise<void> {
     days: recentTokens(data, today),
     streak: streak(data, today),
     best: data.best,
+    fives: fives(data),
   })
 
   const reply = await $.http.fetch(`${me.url}/score`, {
@@ -449,6 +457,9 @@ async function pushSync($: EngineInterface): Promise<void> {
       tokens: own.tokens ?? {},
       best: own.best,
       earned: own.earned ?? {},
+      maxed: own.maxed ?? [],
+      ...(own.fivesOld !== undefined ? { fivesOld: own.fivesOld } : {}),
+      ...(own.foldedUntil !== undefined ? { foldedUntil: own.foldedUntil } : {}),
     }),
   })
 
@@ -1105,8 +1116,9 @@ export const register: Register = on => {
     const tokensToday = dayTokens(data, today)
     const cacheToday = data.tokens?.[today]?.cache ?? 0
     const tokensText = `Dziś ${formatTokens(tokensToday)} tokenów · 7 dni ${formatTokens(weekTokens(data, today))}`
-    const rowText = (r: { nick: string; tokens: number; streak: number }, i: number) =>
-      `${i + 1}. ${r.nick} — ${formatTokens(r.tokens)} tok. · 🔥 ${r.streak} ${r.streak === 1 ? 'dzień' : 'dni'}`
+    const rowText = (r: { nick: string; tokens: number; streak: number; fives?: number }, i: number) =>
+      `${i + 1}. ${r.nick} — ${formatTokens(r.tokens)} tok. · 🔥 ${r.streak} ${r.streak === 1 ? 'dzień' : 'dni'}${r.fives !== undefined ? ` · ⚡ ${r.fives}` : ''}`
+    const fiveCount = fives(data)
     const feeling = mood(data, today)
     const skin = SKINS.find(s => s.id === data.skin) ?? SKINS[0]!
     const upcoming = nextSkin(data)
@@ -1126,7 +1138,7 @@ export const register: Register = on => {
         <Box flexDirection="column">
           <Raster key={CRAB_KEY} columns={COLUMNS} rows={ROWS} cells={crabCells(skin, feeling, doing, frame, react)} />
           <Text bold>🦀 Claudy ({skin.name}) {doingText}</Text>
-          <Text>🔥 Seria limitów: {days} dni (rekord {data.best}) · ❄️ {info.freezes}/{FREEZE_MAX}</Text>
+          <Text>🔥 Seria dzienna: {days} dni (rekord {data.best}) · ❄️ {info.freezes}/{FREEZE_MAX} · ⚡ Okna 5h: {fiveCount}</Text>
           <Text dimColor>Limit 5h teraz: {nowText}. Dziś max {todayMax}/{LIMIT_GOAL}%. {MOOD_TEXT[feeling]}</Text>
           <Text dimColor>🪙 {tokensText}</Text>
           {me !== null && <Text bold>🏆 Ranking „{me.group}” (dziś)</Text>}
@@ -1146,7 +1158,7 @@ export const register: Register = on => {
         <Box flexDirection="row" alignItems="center" gap={1}>
           <Svg source={petSvg(skin, feeling, 92, false, doing, react)} alt={alt} width={92} isInteractive />
           <Box flexDirection="column">
-            <Text bold>🔥 {days} {days === 1 ? 'dzień' : 'dni'}{info.freezes > 0 ? ` · ❄️ ${info.freezes}` : ''}</Text>
+            <Text bold>🔥 {days} {days === 1 ? 'dzień' : 'dni'}{info.freezes > 0 ? ` · ❄️ ${info.freezes}` : ''} · ⚡ {fiveCount}</Text>
             <Text dimColor>{doingText === '' ? `Limit 5h: ${live === null ? '–' : `${Math.round(live.percent)}%`}` : doingText}</Text>
             {myRank > 0 && <Text dimColor>🏆 #{myRank} dziś · {formatTokens(tokensToday)}</Text>}
           </Box>
@@ -1165,7 +1177,8 @@ export const register: Register = on => {
       <Box flexDirection="column" gap={2} padding={1}>
         <Box flexDirection="column" alignItems="center" gap={1}>
           <Svg source={petSvg(skin, feeling, 230, false, doing, react)} alt={alt} width={230} isInteractive />
-          <Text bold>🔥 Seria limitów: {days} {days === 1 ? 'dzień' : 'dni'}</Text>
+          <Text bold>🔥 Seria dzienna: {days} {days === 1 ? 'dzień' : 'dni'} · ⚡ Okna 5h: {fiveCount}</Text>
+          <Text dimColor>⚡ każde okno 5h wyciśnięte na {LIMIT_GOAL}% to punkt (kilka dziennie); licznik nigdy nie spada</Text>
           <Text dimColor>{doingText === '' ? MOOD_TEXT[feeling] : doingText}</Text>
           <Text dimColor>
             ❄️ Mrożenia: {info.freezes}/{FREEZE_MAX} (1 za każde 7 dni serii; ratuje jeden opuszczony dzień)

@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS scores (
   streak     INTEGER,                    -- seria limitów 5h (tylko w wierszu z dzisiejszym dniem)
   best       INTEGER,                    -- rekord serii
   updated_at TEXT    NOT NULL,
+  fives      INTEGER,                    -- licznik okien 5h wyciśniętych na 80% (tylko w wierszu z dzisiejszym dniem)
   PRIMARY KEY (grp, id, day)
 );
 

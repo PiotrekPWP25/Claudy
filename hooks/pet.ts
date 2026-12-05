@@ -132,6 +132,50 @@ export function recordLimit(data: PetData, today: string, percent: number): PetD
   return { ...next, best: Math.max(data.best, streak(next, today)) }
 }
 
+// ---- the 5-hour count: every window used to LIMIT_GOAL% is one point, and it never goes down ----
+
+/** Maxed windows kept by id; older ones are folded into `fivesOld` so the store and the sync stay small. */
+export const MAXED_KEEP = 300
+
+const WINDOW = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+
+/** A 5-hour window's id: when it resets (UTC), rounded to 15 minutes, since readings of one window jitter by seconds. */
+export function windowKey(resetsAt: string | undefined): string | undefined {
+  const ms = resetsAt === undefined ? NaN : Date.parse(resetsAt)
+
+  if (!Number.isFinite(ms)) {
+    return undefined
+  }
+
+  const step = 15 * 60_000
+  return new Date(Math.round(ms / step) * step).toISOString().slice(0, 16)
+}
+
+/** How many 5-hour windows were used to the goal, ever. */
+export const fives = (data: Pick<PetData, 'maxed' | 'fivesOld'>): number => (data.fivesOld ?? 0) + (data.maxed?.length ?? 0)
+
+/** The maxed windows sorted, without those already folded, the oldest past MAXED_KEEP folded into the count. */
+function foldMaxed<T extends Pick<PetData, 'maxed' | 'fivesOld' | 'foldedUntil'>>(data: T, keys: readonly string[]): T {
+  const until = data.foldedUntil
+  const sorted = [...new Set(keys)].filter(k => until === undefined || k > until).sort()
+  const drop = Math.max(0, sorted.length - MAXED_KEEP)
+
+  if (drop === 0) {
+    return { ...data, maxed: sorted }
+  }
+
+  return { ...data, maxed: sorted.slice(drop), fivesOld: (data.fivesOld ?? 0) + drop, foldedUntil: sorted[drop - 1] }
+}
+
+/** A reading of a 5-hour window: at LIMIT_GOAL% or more, that window counts once. */
+export function recordWindow(data: PetData, key: string | undefined, percent: number): PetData {
+  if (key === undefined || percent < LIMIT_GOAL || data.maxed?.includes(key) || (data.foldedUntil !== undefined && key <= data.foldedUntil)) {
+    return data
+  }
+
+  return foldMaxed(data, [...(data.maxed ?? []), key])
+}
+
 /** Skins open to the longest streak reached, or all of them in test mode. */
 export const isUnlocked = (data: PetData, skin: Skin): boolean => data.test === true || data.best >= skin.unlockAt
 
@@ -215,7 +259,22 @@ export function clean(value: unknown): PetData {
     ...(Object.keys(tokens).length > 0 ? { tokens } : {}),
     ...(Object.keys(earned).length > 0 ? { earned } : {}),
     ...(pets > 0 ? { pets } : {}),
+    ...cleanFives(raw),
   }
+}
+
+/** The 5-hour count's fields made safe; nothing when there is no count yet. */
+export function cleanFives(raw: { maxed?: unknown; fivesOld?: unknown; foldedUntil?: unknown }): Pick<PetData, 'maxed' | 'fivesOld' | 'foldedUntil'> {
+  const keys = Array.isArray(raw.maxed) ? raw.maxed.filter((k): k is string => typeof k === 'string' && WINDOW.test(k)) : []
+  const old = count(raw.fivesOld)
+  const until = typeof raw.foldedUntil === 'string' && WINDOW.test(raw.foldedUntil) ? raw.foldedUntil : undefined
+  const base: Pick<PetData, 'fivesOld' | 'foldedUntil'> = {
+    ...(old > 0 ? { fivesOld: old } : {}),
+    ...(until !== undefined ? { foldedUntil: until } : {}),
+  }
+  const folded = foldMaxed(base, keys)
+
+  return folded.maxed !== undefined && folded.maxed.length === 0 ? base : folded
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -392,7 +451,10 @@ export function cleanRow(value: unknown): BoardRow | undefined {
     return undefined
   }
 
-  return { id: raw.id, nick: raw.nick.slice(0, NICK_MAX), tokens: count(raw.tokens), streak: count(raw.streak), best: count(raw.best) }
+  const row: BoardRow = { id: raw.id, nick: raw.nick.slice(0, NICK_MAX), tokens: count(raw.tokens), streak: count(raw.streak), best: count(raw.best) }
+
+  // An older server sends no 5-hour count: the row then has none.
+  return typeof raw.fives === 'number' ? { ...row, fives: count(raw.fives) } : row
 }
 
 /** The server's `{ today, week }` answer as two leaderboards, most tokens first. */
@@ -437,6 +499,7 @@ export function cleanDevice(value: unknown): DeviceData | undefined {
     tokens: data.tokens ?? {},
     best: data.best,
     earned: data.earned ?? {},
+    ...cleanFives(raw),
   }
 
   return typeof raw.nick === 'string' && raw.nick !== '' ? { ...device, nick: raw.nick.slice(0, NICK_MAX) } : device
@@ -496,7 +559,16 @@ export function mergeDevices(own: PetData, remote: Remote, today: string): PetDa
     best = Math.max(best, d.best)
   }
 
-  const merged: PetData = { ...own, limits, tokens, earned }
+  // The 5-hour window is the account's, so two computers that saw the same window count it once.
+  const all = [own, ...others]
+  const foldedUntil = all.map(d => d.foldedUntil).filter((k): k is string => k !== undefined).sort().at(-1)
+  const fivesBase = {
+    ...(Math.max(0, ...all.map(d => d.fivesOld ?? 0)) > 0 ? { fivesOld: Math.max(...all.map(d => d.fivesOld ?? 0)) } : {}),
+    ...(foldedUntil !== undefined ? { foldedUntil } : {}),
+  }
+  const fiveFields = foldMaxed(fivesBase, all.flatMap(d => d.maxed ?? []))
+
+  const merged: PetData = { ...own, limits, tokens, earned, ...fiveFields }
 
   return { ...merged, best: Math.max(best, streak(merged, today)) }
 }

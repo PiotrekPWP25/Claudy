@@ -5,6 +5,7 @@
 ## 👋 Dla znajomych: szybki start
 
 Krab rośnie razem z Twoją codzienną serią: dzień się liczy, gdy wykorzystasz 80% limitu 5h.
+Do tego ⚡ **licznik okien 5h**: każde okno 5h wyciśnięte na 80% to punkt (nawet kilka dziennie), a licznik nigdy nie spada.
 Za serię odblokowujesz skiny, a w rankingu widać, kto spalił więcej tokenów.
 
 **1. Instalacja (raz)**
@@ -126,7 +127,8 @@ Synchronizacja co 5 minut i po każdej odpowiedzi (najwyżej raz na minutę). `/
 
 Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5h.
 
-- **Seria limitów:** dzień liczy się do serii, gdy zużyjesz co najmniej **80% limitu 5h** (okno `five_hour` z `rateLimits` silnika, strefa Europe/Warsaw). Działa tylko na subskrypcji.
+- **Seria dzienna:** dzień liczy się do serii, gdy zużyjesz co najmniej **80% limitu 5h** (okno `five_hour` z `rateLimits` silnika, strefa Europe/Warsaw). Przerwa zeruje serię (chyba że uratuje ją mrożenie). Od niej zależą skiny. Działa tylko na subskrypcji.
+- **⚡ Licznik okien 5h:** każde okno 5h, w którym dojdziesz do 80%, dodaje jeden punkt — w jeden dzień możesz zebrać kilka (np. 4). Licznik tylko rośnie: przerwa go nie zeruje. Okno rozpoznaje się po godzinie resetu, więc dwa Twoje komputery (`/pet-sync`) liczą to samo okno raz. Widać go w panelu, w okienku, w rankingu i na stronie serwera (serwer musi mieć wersję z kolumną `fives`; starsza baza dostaje ją sama przy starcie).
 - Panel pokazuje limit 5h na żywo (z godziną resetu), dzisiejszy rekord i kalendarz 30 dni.
 - Nastrój kraba: **happy** (dziś limit wyciśnięty), **hungry** (seria trwa, dziś jeszcze nie), **sad** (brak serii).
 - **Animacje pracy Claude'a:**

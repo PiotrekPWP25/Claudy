@@ -13,6 +13,12 @@ export type PetData = {
   earned?: Record<string, string>
   /** How many times the crab was petted. */
   pets?: number
+  /** 5-hour windows used to the goal, by id (reset time, UTC, YYYY-MM-DDTHH:MM); the newest MAXED_KEEP. */
+  maxed?: string[]
+  /** Maxed windows folded out of `maxed` because they were old; part of the count. */
+  fivesOld?: number
+  /** The newest window folded into `fivesOld`: windows up to it are counted already. */
+  foldedUntil?: string
 }
 
 /** What another of your computers last sent to the sync server. */
@@ -23,6 +29,9 @@ export type DeviceData = {
   tokens: Record<string, TokenDay>
   best: number
   earned: Record<string, string>
+  maxed?: string[]
+  fivesOld?: number
+  foldedUntil?: string
 }
 
 /** Your other computers, by device id. */
@@ -41,7 +50,7 @@ export type TokenDay = { used: number; cache: number }
 export type Friends = { url: string; group: string; nick: string; id: string; token?: string } | null
 
 /** One person on the leaderboard. */
-export type BoardRow = { id: string; nick: string; tokens: number; streak: number; best: number }
+export type BoardRow = { id: string; nick: string; tokens: number; streak: number; best: number; fives?: number }
 
 /** The leaderboard as last fetched, `at` in ms. */
 export type Board = { today: BoardRow[]; week: BoardRow[]; at: number; error?: string } | null
