@@ -34,6 +34,8 @@ W aplikacji desktopowej (tam `/plugin` nie działa): **+** obok pola wiadomości
 | `/pet okno` | krab w małym okienku na pulpicie |
 | `/pet zamknij` | zamyka okienko |
 | `/pet poglaszcz` | głaszcze kraba 🥰 (w panelu jest też przycisk) |
+| `/pet skin` | garderoba: lista skinów, który masz założony i ile dni serii brakuje do zablokowanych |
+| `/pet skin <numer albo nazwa>` | zakłada skin, np. `/pet skin 2` albo `/pet skin neon` (działa też w samym terminalu, bez aplikacji) |
 | `/pet-znajomi dolacz <adres-serwera>#<grupa> TwójNick` | dołącza do rankingu (linię z adresem i grupą dostaniesz od kogoś z grupy) |
 | `/pet-znajomi zaproszenie` | daje linię do wysłania kolejnej osobie |
 | `/pet-sync kod` | wysyła Twoją serię na serwer i daje kod dla drugiego komputera |
@@ -146,6 +148,8 @@ Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5
   | Czapka śmigło (kręcące się śmigło) | 5 dni |
   | Dron SwarmHub (wirniki) | 7 dni |
   | Mag (kapelusz z gwiazdkami i broda) | 14 dni |
+
+  Skin zmienisz przyciskiem **Załóż** w panelu (aplikacja) albo komendą `/pet skin <numer albo nazwa>` (też w terminalu); samo `/pet skin` pokazuje listę.
 
   `/pet-test` włącza i wyłącza tryb testowy: wszystkie skiny odblokowane, seria i rekord bez zmian.
 

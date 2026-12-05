@@ -8,7 +8,9 @@ import {
   baseFor,
   clean,
   dayTokens,
+  findSkin,
   formatTokens,
+  skinCommand,
   isUnlocked,
   mergeDevices,
   mood,
@@ -55,6 +57,25 @@ test('tokens count input + output per day, the cache aside, and survive clean()'
   expect(clean({ limits: {}, skin: 'classic', best: 2 }).tokens).toBe(undefined)
   expect(dayTokens(clean(JSON.parse(JSON.stringify(data))), today)).toBe(165)
   expect(clean({ ...data, tokens: { bad: { used: 5 }, [today]: { used: -3, cache: 'x' } } }).tokens?.[today]).toEqual({ used: 0, cache: 0 })
+})
+
+test('/pet skin finds skins by number, id or name and only wears unlocked ones', async () => {
+  expect(findSkin('2')?.id).toBe('neon')
+  expect(findSkin('Czapka śmigło')?.id).toBe('propeller')
+  expect(findSkin('czapkasmiglo')?.id).toBe('propeller')
+  expect(findSkin('MAG')?.id).toBe('wizard')
+  expect(findSkin('9')).toBe(undefined)
+  expect(findSkin('')).toBe(undefined)
+
+  const data = clean({ limits: {}, skin: 'classic', best: 4 })
+  expect(skinCommand(data, '').text).toContain('1. Zielony (classic) — ✅ założony')
+  expect(skinCommand(data, '').text).toContain('🔒 5 dni serii (masz 4)')
+  expect(skinCommand(data, 'neon')).toEqual({ text: '🦀 Założono skin: Neon.', wear: 'neon' })
+  expect(skinCommand(data, 'zielony').wear).toBe(undefined)
+  expect(skinCommand(data, 'mag').wear).toBe(undefined)
+  expect(skinCommand(data, 'mag').text).toContain('14 dniach')
+  expect(skinCommand(data, 'smok').text).toContain('Nie ma skina „smok”')
+  expect(skinCommand({ ...data, test: true }, 'mag').wear).toBe('wizard')
 })
 
 test('token counts read short in Polish', async () => {

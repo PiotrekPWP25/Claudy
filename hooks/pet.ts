@@ -139,6 +139,42 @@ export function nextSkin(data: PetData): Skin | undefined {
   return SKINS.find(skin => !isUnlocked(data, skin))
 }
 
+const plain = (text: string): string =>
+  text.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '')
+
+/** A skin named by its number on the list (1…), its id or its name; Polish letters and spaces don't matter. */
+export function findSkin(word: string): Skin | undefined {
+  const key = plain(word)
+  if (key === '') return undefined
+  const index = /^\d+$/.test(key) ? Number(key) - 1 : -1
+
+  return SKINS[index] ?? SKINS.find(s => plain(s.id) === key || plain(s.name) === key)
+}
+
+/** The wardrobe as text, for the terminal: number, name, worn / unlocked / days still needed. */
+export function skinList(data: PetData): string {
+  const lines = SKINS.map((s, i) => {
+    const state = s.id === data.skin ? '✅ założony' : isUnlocked(data, s) ? 'odblokowany' : `🔒 ${s.unlockAt} dni serii (masz ${data.best})`
+    return `${i + 1}. ${s.name} (${s.id}) — ${state}`
+  })
+
+  return ['🦀 Garderoba Claudy:', ...lines, '', 'Załóż: /pet skin <numer albo nazwa>, np. /pet skin 2 · /pet skin neon'].join('\n')
+}
+
+/** `/pet skin [name]`: what to answer, and the skin to wear when the change is allowed. */
+export function skinCommand(data: PetData, word: string): { text: string; wear?: string } {
+  if (word.trim() === '') return { text: skinList(data) }
+
+  const skin = findSkin(word)
+  if (skin === undefined) return { text: `Nie ma skina „${word.trim()}”.\n\n${skinList(data)}` }
+  if (!isUnlocked(data, skin)) {
+    return { text: `🔒 ${skin.name} odblokowuje się przy ${skin.unlockAt} dniach serii (Twój rekord: ${data.best}).` }
+  }
+  if (skin.id === data.skin) return { text: `🦀 ${skin.name} już jest założony.` }
+
+  return { text: `🦀 Założono skin: ${skin.name}.`, wear: skin.id }
+}
+
 /** What the store held, made safe to read. The old turn counts (`days`) are dropped. */
 export function clean(value: unknown): PetData {
   if (typeof value !== 'object' || value === null) {

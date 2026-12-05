@@ -37,6 +37,7 @@ import {
   recentTokens,
   recordLimit,
   shiftDay,
+  skinCommand,
   streak,
   streakInfo,
   syncInviteOf,
@@ -907,7 +908,7 @@ export const register: Register = on => {
     await update($, pet, () => EMPTY)
     await save($, await load($))
     await setActivity($, 'idle')
-    await $.command.register({ name: 'pet', description: 'Otwórz panel Claudy (/pet okno: okienko na pulpicie · /pet zamknij)' })
+    await $.command.register({ name: 'pet', description: 'Otwórz panel Claudy (/pet okno · /pet zamknij · /pet skin [nazwa]: zmiana skina)' })
     await $.command.register({ name: 'pet-test', description: 'Claudy: włącz/wyłącz tryb testowy (wszystkie skiny odblokowane)' })
     await $.command.register({ name: 'pet-znajomi', description: 'Claudy: ranking znajomych (dolacz <url>#<grupa> <nick> · zaproszenie · odswiez · wyjdz)' })
     await $.command.register({ name: 'pet-sync', description: 'Claudy: ta sama seria na kilku komputerach (kod · dolacz <kod> · wyjdz)' })
@@ -932,6 +933,16 @@ export const register: Register = on => {
 
   on('command.run', { command: 'pet' }, async ($, e) => {
     const word = e.args.trim().toLowerCase()
+    const [first = '', ...rest] = word.split(/\s+/)
+
+    if (first === 'skin' || first === 'skiny' || first === 'skins' || first === 'garderoba') {
+      const answer = skinCommand(await load($), rest.join(' '))
+      if (answer.wear !== undefined) {
+        const wear = answer.wear
+        await save($, { ...(await load($)), skin: wear })
+      }
+      return { text: answer.text }
+    }
 
     if (word === 'okno' || word === 'window') {
       return { text: await openWindow($, await windowState($)) }
