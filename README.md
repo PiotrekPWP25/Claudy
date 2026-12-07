@@ -112,6 +112,11 @@ Od tej pory urządzenia liczą razem: w rankingu jesteś **jednym wierszem**, to
 z limitu 5h liczy się wyższy odczyt dnia (limit jest jeden na konto), rekord to najwyższy.
 Synchronizacja co 5 minut i po każdej odpowiedzi (najwyżej raz na minutę). `/pet-sync wyjdz` ją wyłącza.
 
+**Ten sam nick = jedna osoba.** Ranking łączy wiersze z tym samym nickiem (wielkość liter i spacje nie mają znaczenia),
+np. stary wiersz laptopa sprzed `/pet-sync`. Z takich wierszy liczy się **najwyższy** wynik dnia, nie suma —
+dlatego bez `/pet-sync` widać tylko urządzenie z większą liczbą tokenów, a z `/pet-sync` wszystkie razem.
+Różne nicki to różne osoby, więc na każdym urządzeniu dołącz z tym samym nickiem.
+
 > ⚠️ **Klucz z `/pet-sync kod` to hasło do Twojej serii** — nie wysyłaj go znajomym. Im dajesz tylko link do grupy.
 
 ### E. Coś nie działa?
@@ -120,7 +125,7 @@ Synchronizacja co 5 minut i po każdej odpowiedzi (najwyżej raz na minutę). `/
 |---|---|
 | `/pet-znajomi` mówi „Nie należysz do żadnej grupy” | Nie dołączyłeś jeszcze: punkt A.2 albo B.2. |
 | Strona pokazuje „Dziś jeszcze nikt nic nie wysłał” | Nikt z grupy nie wysłał dziś wyniku: `/pet-znajomi odswiez`, potem odśwież stronę. Sprawdź też wielkość liter w nazwie grupy. |
-| Jestem w rankingu dwa razy | Dwa urządzenia bez `/pet-sync`: zrób punkt D. |
+| Jestem w rankingu dwa razy | Masz różne nicki na urządzeniach: dołącz wszędzie z tym samym (`/pet-znajomi dolacz …`). Wiersze z jednym nickiem ranking łączy sam; żeby tokeny z urządzeń się sumowały, zrób punkt D. |
 | `/pet` albo `/pet-znajomi` „nie istnieje” | Claudy nie jest zainstalowany w tej sesji: zainstaluj go i otwórz **nową** sesję. |
 | W aplikacji desktopowej `/plugin` nie działa | Instaluj przez **+** obok pola wiadomości → **Plugins** → **Add marketplace** → `PiotrekPWP25/Claudy` → **Add plugin**. |
 | Strona pisze o tokenie | Serwer wymaga tokenu: poproś o pełne zaproszenie `https://serwer#grupa#token`. |
@@ -256,7 +261,7 @@ więc obejmuje wszystko od momentu, gdy ktoś zaczął wysyłać wyniki. Odświe
 
 Wysyłane są tylko: nick, losowe id komputera, tokeny z ostatnich 7 dni, seria i rekord — najwyżej raz na minutę.
 Kod grupy (i ewentualny token) działa jak hasło; bez kont, więc to zabawa dla znajomych, nie liga.
-Dwa komputery jednej osoby to dwa wiersze, chyba że połączysz je przez `/pet-sync` — wtedy jeden. Zwykły `http://` działa tylko dla `localhost`.
+Ten sam nick w grupie to jeden wiersz (z kilku urządzeń liczy się najwyższy wynik dnia; z `/pet-sync` urządzenia sumują się w nim). Zwykły `http://` działa tylko dla `localhost`.
 
 ## Instalacja
 

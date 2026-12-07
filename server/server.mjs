@@ -220,15 +220,54 @@ export function devices(db, key) {
   return out
 }
 
+/** One person in a group: the same nick, whatever its case or spaces. */
+export const personOf = nick => nick.trim().toLocaleLowerCase('pl')
+
+/**
+ * One row per person and day: rows of one nick from several ids (a computer from before /pet-sync,
+ * a second computer) are one person. A day's tokens are the highest of them, not the sum: a synced id
+ * already sends every computer's tokens, and an id from before the sync holds a part of the same ones.
+ * Streak, record and the 5-hour count are the highest too; the id and spelling are the biggest row's.
+ */
+export function mergeByNick(rows) {
+  const merged = new Map()
+
+  for (const r of rows) {
+    const key = `${personOf(r.nick)}\n${r.day}`
+    const m = merged.get(key)
+
+    if (m === undefined) {
+      merged.set(key, { ...r })
+      continue
+    }
+
+    if (r.tokens > m.tokens) {
+      m.id = r.id
+      m.nick = r.nick
+      m.tokens = r.tokens
+    }
+
+    for (const field of ['streak', 'best', 'fives']) {
+      if (r[field] !== null && r[field] !== undefined) {
+        m[field] = Math.max(m[field] ?? 0, r[field])
+      }
+    }
+  }
+
+  return [...merged.values()]
+}
+
 /** The group's leaderboards for `today` and the 7 days ending it, most tokens first. */
 export function board(db, group, today) {
-  const rows = db
-    .prepare('SELECT id, nick, day, tokens, streak, best, fives FROM scores WHERE grp = ? AND day BETWEEN ? AND ? ORDER BY day')
-    .all(group, shift(today, 6), today)
+  const rows = mergeByNick(
+    db
+      .prepare('SELECT id, nick, day, tokens, streak, best, fives FROM scores WHERE grp = ? AND day BETWEEN ? AND ? ORDER BY day')
+      .all(group, shift(today, 6), today),
+  )
   const people = new Map()
 
   for (const r of rows) {
-    const p = people.get(r.id) ?? { id: r.id, nick: r.nick, today: 0, week: 0, streak: 0, best: 0, fives: 0, lastDay: '' }
+    const p = people.get(personOf(r.nick)) ?? { id: r.id, nick: r.nick, today: 0, week: 0, streak: 0, best: 0, fives: 0, lastDay: '' }
     // The 5-hour count never goes down, so the highest reported is the current one.
     p.fives = Math.max(p.fives, r.fives ?? 0)
     p.week += r.tokens
@@ -239,10 +278,11 @@ export function board(db, group, today) {
 
     // Rows come oldest first: the newest day wins nick, streak and record.
     p.lastDay = r.day
+    p.id = r.id
     p.nick = r.nick
     p.streak = r.streak ?? p.streak
     p.best = r.best ?? p.best
-    people.set(r.id, p)
+    people.set(personOf(r.nick), p)
   }
 
   const list = [...people.values()]
@@ -264,12 +304,14 @@ function span(from, to) {
 
 /** Each day's ranking in the group between `from` and `to`, newest day first, most tokens first. */
 export function history(db, group, from, to) {
-  const rows = db
-    .prepare(
-      `SELECT id, nick, day, tokens, COALESCE(streak, 0) AS streak FROM scores
-       WHERE grp = ? AND day BETWEEN ? AND ? AND tokens > 0 ORDER BY day DESC, tokens DESC`,
-    )
-    .all(group, from, to)
+  const rows = mergeByNick(
+    db
+      .prepare(
+        `SELECT id, nick, day, tokens, COALESCE(streak, 0) AS streak FROM scores
+         WHERE grp = ? AND day BETWEEN ? AND ? AND tokens > 0`,
+      )
+      .all(group, from, to),
+  ).sort((a, b) => (a.day === b.day ? b.tokens - a.tokens : a.day < b.day ? 1 : -1))
   const days = []
 
   for (const r of rows) {

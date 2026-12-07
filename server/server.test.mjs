@@ -168,3 +168,21 @@ test('history and export need the token when the server has one', async t => {
   // The page itself holds no data, so it needs no token.
   assert.equal((await fetch(`${base}/`)).status, 200)
 })
+
+test('rows of one nick from several ids are one person: the highest count, not the sum', async t => {
+  const { server, base, post, get } = await start()
+  t.after(() => server.close())
+
+  // The laptop from before /pet-sync, then the shared id that already holds both computers' tokens.
+  await post(score('aaaaaaaa', 'piotrekpwp', { [today]: 300, [shift(today, 1)]: 50 }, 1, 2))
+  await post(score('bbbbbbbb', 'PiotrekPWP ', { [today]: 800 }, 2, 2))
+  await post(score('cccccccc', 'Ola', { [today]: 500 }, 1, 1))
+
+  const b = await get('kraby', today)
+  assert.deepEqual(b.today.map(r => [r.nick, r.tokens, r.streak]), [['PiotrekPWP', 800, 2], ['Ola', 500, 1]])
+  assert.deepEqual(b.week.map(r => [r.nick.trim(), r.tokens]), [['PiotrekPWP', 850], ['Ola', 500]])
+
+  const h = await fetch(`${base}/history?group=kraby&from=${shift(today, 6)}&to=${today}`).then(r => r.json())
+  assert.deepEqual(h.days[0].rows.map(r => r.tokens), [800, 500])
+  assert.deepEqual(h.days[1].rows.map(r => [r.nick, r.tokens]), [['piotrekpwp', 50]])
+})
