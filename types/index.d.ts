@@ -13,7 +13,12 @@ export type PetData = {
   earned?: Record<string, string>
   /** How many times the crab was petted. */
   pets?: number
+  /** Who lives in the pane; the crab when missing. */
+  character?: Character
 }
+
+/** The pet's character: the crab, or Klaudia the tsundere assistant. */
+export type Character = 'crab' | 'klaudia'
 
 /** What another of your computers last sent to the sync server. */
 export type DeviceData = {

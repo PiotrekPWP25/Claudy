@@ -1,4 +1,5 @@
-import type { Activity, Board, BoardRow, DeviceData, PetData, Reaction, Remote, TokenDay } from '../types'
+import type { Activity, Board, BoardRow, Character, DeviceData, PetData, Reaction, Remote, TokenDay } from '../types'
+import { ANGER, BERET_LIFT, HAT_LIFT, KLAUDIA_GLASSES, STAGE_DROP, klaudiaMotion, klaudiaParts, klaudiaView } from './klaudia.js'
 
 /** Share of the 5-hour limit (in %) that makes a day count toward the streak. */
 export const LIMIT_GOAL = 80
@@ -26,6 +27,29 @@ export const SKINS: readonly Skin[] = [
 export const hasHat = (skin: Skin): boolean => skin.extra === 'propeller' || skin.extra === 'wizard'
 
 export type Mood = 'happy' | 'hungry' | 'sad'
+
+/** Who lives in the pane: the crab or Klaudia. Skins, streak and everything else are shared. */
+export const CHARACTERS: readonly { id: Character; name: string; emoji: string }[] = [
+  { id: 'crab', name: 'Krab', emoji: '🦀' },
+  { id: 'klaudia', name: 'Klaudia', emoji: '🎀' },
+]
+
+export const characterOf = (data: PetData): Character => (data.character === 'klaudia' ? 'klaudia' : 'crab')
+
+/** `/pet postac <who>`: the character a word names, or undefined. */
+export function parseCharacter(word: string): Character | undefined {
+  const w = word.trim().toLowerCase()
+
+  if (w === 'krab' || w === 'crab') {
+    return 'crab'
+  }
+
+  if (w === 'klaudia' || w === 'dziewczynka' || w === 'anime') {
+    return 'klaudia'
+  }
+
+  return undefined
+}
 
 // ---- days ---------------------------------------------------------------
 
@@ -176,6 +200,7 @@ export function clean(value: unknown): PetData {
 
   return {
     ...base,
+    ...(raw.character === 'klaudia' ? { character: 'klaudia' as const } : {}),
     ...(Object.keys(tokens).length > 0 ? { tokens } : {}),
     ...(Object.keys(earned).length > 0 ? { earned } : {}),
     ...(pets > 0 ? { pets } : {}),
@@ -630,6 +655,15 @@ export const ACTIVITY_TEXT: Record<Activity, string> = {
 
 // ---- drawing ------------------------------------------------------------
 
+/** The drone's rotors, above the head of either character. */
+export function rotorParts(skin: Skin, isLocked: boolean): string {
+  return skin.extra === 'rotors' && !isLocked
+    ? `<g class="rotor"><rect x="-1" y="-1" width="4" height="0.6" fill="#d4dcd4"/></g>
+         <g class="rotor"><rect x="9" y="-1" width="4" height="0.6" fill="#d4dcd4"/></g>
+         <rect x="0.5" y="-0.6" width="1" height="1.6" fill="#9aa59a"/><rect x="10.5" y="-0.6" width="1" height="1.6" fill="#9aa59a"/>`
+    : ''
+}
+
 function crabParts(skin: Skin, mood: Mood, isLocked: boolean, activity: Activity): string {
   const body = isLocked ? '#1f2a1f' : skin.body
   const shade = isLocked ? '#161d16' : skin.shade
@@ -640,12 +674,7 @@ function crabParts(skin: Skin, mood: Mood, isLocked: boolean, activity: Activity
   const pupilY = activity === 'thinking' || activity === 'planning' ? 3 : mood === 'hungry' ? 5 : 4
   // Looking at the laptop, the easel or the whiteboard, on the right.
   const pupilX = atWork ? 0.4 : 0
-  const rotors =
-    skin.extra === 'rotors' && !isLocked
-      ? `<g class="rotor"><rect x="-1" y="-1" width="4" height="0.6" fill="#d4dcd4"/></g>
-         <g class="rotor"><rect x="9" y="-1" width="4" height="0.6" fill="#d4dcd4"/></g>
-         <rect x="0.5" y="-0.6" width="1" height="1.6" fill="#9aa59a"/><rect x="10.5" y="-0.6" width="1" height="1.6" fill="#9aa59a"/>`
-      : ''
+  const rotors = rotorParts(skin, isLocked)
 
   return `${rotors}
   <g class="claw-l"><rect x="0" y="${clawY}" width="2" height="2" fill="${body}"/><rect x="1" y="${clawY + 2}" width="1" height="${4 - clawY - 1}" fill="${shade}"/></g>
@@ -659,7 +688,7 @@ function crabParts(skin: Skin, mood: Mood, isLocked: boolean, activity: Activity
 }
 
 /** The skin's hat (and the wizard's beard), drawn on the crab; a locked skin draws it dark. */
-function hatParts(skin: Skin, isLocked: boolean): string {
+export function hatParts(skin: Skin, isLocked: boolean, hasBeard = true): string {
   const c = (color: string, dark = '#161d16') => (isLocked ? dark : color)
 
   if (skin.extra === 'propeller') {
@@ -680,10 +709,14 @@ function hatParts(skin: Skin, isLocked: boolean): string {
 
   if (skin.extra === 'wizard') {
     // A tall purple hat with a gold band and stars, and a long white beard.
-    return `<g class="beard">
+    const beard = hasBeard
+      ? `<g class="beard">
     <path d="M3 5.4 H9 L8.3 7.6 L6 9.6 L3.7 7.6 Z" fill="${c('#f8fafc', '#1b241b')}" shape-rendering="geometricPrecision"/>
     <path d="M4.6 6.4 L6 8.6 L7.4 6.4" fill="none" stroke="${c('#cbd5e1', '#161d16')}" stroke-width="0.3" shape-rendering="geometricPrecision"/>
-  </g>
+  </g>`
+      : ''
+
+    return `${beard}
   <g class="hat">
     <path d="M6.6 -5.6 Q6.2 -3.4 9.3 2.2 H2.7 Q5 -1.6 6.6 -5.6 Z" fill="${c('#7c3aed')}" shape-rendering="geometricPrecision"/>
     <rect x="1.4" y="2" width="9.2" height="0.8" fill="${c('#5b21b6')}"/>
@@ -729,7 +762,7 @@ const LAPTOP = `
   </g>`
 
 /** A painter's beret on the head. */
-const BERET = `
+export const BERET = `
   <g class="beret">
     <ellipse cx="6" cy="1.7" rx="3.2" ry="0.9" fill="#dc2626"/>
     <rect x="5.8" y="0.4" width="0.4" height="0.7" fill="#dc2626"/>
@@ -857,7 +890,16 @@ const ACTIVITY_MOTION: Record<Exclude<Activity, 'idle'>, string> = {
  * The pet, `size` pixels wide. A locked skin draws as a dark shape, still.
  * With an `activity` the picture widens to hold its props (bubble, laptop, easel).
  */
-export function petSvg(skin: Skin, mood: Mood, size: number, isLocked = false, activity?: Activity, reaction: Reaction = 'none'): string {
+export function petSvg(
+  skin: Skin,
+  mood: Mood,
+  size: number,
+  isLocked = false,
+  activity?: Activity,
+  reaction: Reaction = 'none',
+  character: Character = 'crab',
+): string {
+  const isKlaudia = character === 'klaudia'
   const glow =
     skin.extra === 'glow' && !isLocked
       ? `<defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="0.5" flood-color="${skin.body}"/></filter></defs>`
@@ -865,9 +907,25 @@ export function petSvg(skin: Skin, mood: Mood, size: number, isLocked = false, a
   const doing = isLocked ? 'idle' : (activity ?? 'idle')
   // The stage view keeps one size for every activity, so the crab does not jump.
   // A wardrobe picture of a hat skin grows upward to fit the hat.
-  const [vx, vy, vw, vh] =
-    activity !== undefined ? [-2, -6.5, 23, 16] : skin.extra === 'wizard' ? [-1, -6, 14, 16] : skin.extra === 'propeller' ? [-1, -3.5, 14, 13.5] : [-1, -2, 14, 12]
-  const worn = doing === 'painting' && hasHat(skin) ? '' : WORN[doing]
+  const [vx, vy, vw, vh] = isKlaudia
+    ? klaudiaView(skin.extra, activity !== undefined)
+    : activity !== undefined
+      ? [-2, -6.5, 23, 16]
+      : skin.extra === 'wizard'
+        ? [-1, -6, 14, 16]
+        : skin.extra === 'propeller'
+          ? [-1, -3.5, 14, 13.5]
+          : [-1, -2, 14, 12]
+  // Her hats and the beret sit higher, on top of her head; the glasses are her own.
+  const lift = (svg: string, by: number) => (svg === '' ? '' : `<g transform="translate(0 -${by})">${svg}</g>`)
+  const wornArt = isKlaudia ? (doing === 'thinking' ? KLAUDIA_GLASSES : doing === 'painting' ? lift(BERET, BERET_LIFT) : WORN[doing]) : WORN[doing]
+  const worn = doing === 'painting' && hasHat(skin) ? '' : wornArt
+  const figure = isKlaudia
+    ? `${lift(rotorParts(skin, isLocked), 1)}${klaudiaParts(mood, isLocked, doing, reaction, hasHat(skin))}${lift(hatParts(skin, isLocked, false), HAT_LIFT)}`
+    : `${crabParts(skin, mood, isLocked, doing)}${hatParts(skin, isLocked)}`
+  const reactionArt = (r: Exclude<Reaction, 'none'>) =>
+    // A scare makes her angry instead: 💢 over her head, and the drop of sweat.
+    isKlaudia && r === 'oops' ? `${ANGER}<path class="sweat" d="M10.4 1.4 Q11 2.3 10.4 2.7 Q9.8 2.3 10.4 1.4 Z" fill="#7dd3fc"/>` : REACTION_ART[r]
   const hatMotion = isLocked
     ? ''
     : `.prop { transform-box: fill-box; transform-origin: 50% 50%; animation: spin 0.3s linear infinite; }
@@ -907,12 +965,13 @@ ${glow}
   @keyframes fall { 0% { transform: translateY(0) rotate(0deg); opacity: 1; } 100% { transform: translateY(9px) rotate(180deg); opacity: 0; } }
   @keyframes rise { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-3px); opacity: 0; } }
   ${hatMotion}
+  ${isKlaudia && !isLocked ? klaudiaMotion(doing) : ''}
   ${motion}
   ${react === undefined ? '' : REACTION_MOTION[react]}
 </style>
-<g class="crab"${glow ? ' filter="url(#glow)"' : ''}>${crabParts(skin, mood, isLocked, doing)}${hatParts(skin, isLocked)}${worn}</g>
-${STAGE[doing]}
-${react === undefined ? '' : REACTION_ART[react]}
+<g class="${isKlaudia ? 'crab klaudia' : 'crab'}"${glow ? ' filter="url(#glow)"' : ''}>${figure}${worn}</g>
+${isKlaudia ? (doing === 'coding' || STAGE[doing] === '' ? '' : `<g transform="translate(0 ${STAGE_DROP})">${STAGE[doing]}</g>`) : STAGE[doing]}
+${react === undefined ? '' : reactionArt(react)}
 </svg>`
 }
 
