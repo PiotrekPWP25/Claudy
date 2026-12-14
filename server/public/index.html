@@ -341,7 +341,7 @@
       who.append(bar)
       const nums = el('div', 'nums', `${tokens(r.tokens)} tok.`)
       const streak = el('small')
-      streak.append(el('span', 'fire', '🔥 '), document.createTextNode(`${days(r.streak)} · rekord ${days(r.best)}`))
+      streak.append(el('span', 'fire', '🔥 '), document.createTextNode(`${days(r.streak)} · rekord ${days(r.best)}${typeof r.fives === 'number' ? ` · ⚡ ${r.fives} okien 5h` : ''}`))
       nums.append(streak)
       row.append(el('div', 'rank', String(i + 1)), who, nums)
       list.append(row)

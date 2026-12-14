@@ -1,8 +1,8 @@
 // Claudy: serwer rankingu znajomych. Node 22.13+ (wbudowane node:http i node:sqlite), zero zależności.
 //
-//   POST /score  { group, id, nick, today, days: { "YYYY-MM-DD": tokeny }, streak, best }
-//   GET  /board?group=X&today=YYYY-MM-DD  →  { today: [...], week: [...] }  (wiersz: { id, nick, tokens, streak, best })
-//   PUT  /sync/<klucz>/<urządzenie>  { limits, tokens, best, personId, nick?, earned? }  (seria jednej osoby na wielu komputerach)
+//   POST /score  { group, id, nick, today, days: { "YYYY-MM-DD": tokeny }, streak, best, fives? }
+//   GET  /board?group=X&today=YYYY-MM-DD  →  { today: [...], week: [...] }  (wiersz: { id, nick, tokens, streak, best, fives })
+//   PUT  /sync/<klucz>/<urządzenie>  { limits, tokens, best, personId, nick?, earned?, maxed?, fivesOld?, foldedUntil? }  (seria jednej osoby na wielu komputerach)
 //   GET  /sync/<klucz>  →  { devices: { <urządzenie>: dane } }
 //   GET  /health →  { ok: true }
 //   GET  /       →  strona z rankingiem (public/index.html); grupa i token z adresu: https://serwer/#grupa#token
@@ -43,6 +43,7 @@ export const SCHEMA = `CREATE TABLE IF NOT EXISTS scores (
   streak     INTEGER,                    -- seria limitów 5h (tylko w wierszu z dzisiejszym dniem)
   best       INTEGER,                    -- rekord serii
   updated_at TEXT    NOT NULL,
+  fives      INTEGER,                    -- licznik okien 5h wyciśniętych na 80% (tylko w wierszu z dzisiejszym dniem)
   PRIMARY KEY (grp, id, day)
 );
 
@@ -59,6 +60,12 @@ CREATE TABLE IF NOT EXISTS devices (
 export function openDb(file) {
   const db = new DatabaseSync(file)
   db.exec(`PRAGMA journal_mode = WAL;\n${SCHEMA}`)
+
+  // A database made before the 5-hour count gets its column here.
+  if (!db.prepare('PRAGMA table_info(scores)').all().some(c => c.name === 'fives')) {
+    db.exec('ALTER TABLE scores ADD COLUMN fives INTEGER')
+  }
+
   return db
 }
 
@@ -80,13 +87,16 @@ export function saveScore(db, body) {
   const now = new Date().toISOString()
   // Never lower a day's tokens; the streak and record are only current on today's row.
   const upsert = db.prepare(`
-    INSERT INTO scores (grp, id, nick, day, tokens, streak, best, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO scores (grp, id, nick, day, tokens, streak, best, updated_at, fives) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (grp, id, day) DO UPDATE SET
       nick = excluded.nick,
       tokens = MAX(scores.tokens, excluded.tokens),
       streak = COALESCE(excluded.streak, scores.streak),
       best = COALESCE(excluded.best, scores.best),
+      fives = MAX(COALESCE(scores.fives, 0), COALESCE(excluded.fives, scores.fives, 0)),
       updated_at = excluded.updated_at`)
+  // The 5-hour count only grows; an older client sends none.
+  const fives = typeof body.fives === 'number' ? count(body.fives) : null
 
   db.exec('BEGIN')
   try {
@@ -105,7 +115,7 @@ export function saveScore(db, body) {
         continue
       }
 
-      upsert.run(group, id, nick, day, tokens, isToday ? count(body.streak) : null, isToday ? count(body.best) : null, now)
+      upsert.run(group, id, nick, day, tokens, isToday ? count(body.streak) : null, isToday ? count(body.best) : null, now, isToday ? fives : null)
     }
     db.exec('COMMIT')
   } catch (err) {
@@ -162,6 +172,21 @@ export function cleanDevice(body) {
     best: count(body.best),
   }
 
+  // The 5-hour count: maxed windows by id (at most 400), plus the old ones already folded into a number.
+  const WINDOW = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+
+  if (Array.isArray(body.maxed)) {
+    data.maxed = [...new Set(body.maxed.filter(k => typeof k === 'string' && WINDOW.test(k)))].sort().slice(-400)
+  }
+
+  if (count(body.fivesOld) > 0) {
+    data.fivesOld = count(body.fivesOld)
+  }
+
+  if (typeof body.foldedUntil === 'string' && WINDOW.test(body.foldedUntil)) {
+    data.foldedUntil = body.foldedUntil
+  }
+
   if (typeof body.nick === 'string' && body.nick.trim()) {
     data.nick = body.nick.trim().slice(0, 20)
   }
@@ -195,15 +220,56 @@ export function devices(db, key) {
   return out
 }
 
+/** One person in a group: the same nick, whatever its case or spaces. */
+export const personOf = nick => nick.trim().toLocaleLowerCase('pl')
+
+/**
+ * One row per person and day: rows of one nick from several ids (a computer from before /pet-sync,
+ * a second computer) are one person. A day's tokens are the highest of them, not the sum: a synced id
+ * already sends every computer's tokens, and an id from before the sync holds a part of the same ones.
+ * Streak, record and the 5-hour count are the highest too; the id and spelling are the biggest row's.
+ */
+export function mergeByNick(rows) {
+  const merged = new Map()
+
+  for (const r of rows) {
+    const key = `${personOf(r.nick)}\n${r.day}`
+    const m = merged.get(key)
+
+    if (m === undefined) {
+      merged.set(key, { ...r })
+      continue
+    }
+
+    if (r.tokens > m.tokens) {
+      m.id = r.id
+      m.nick = r.nick
+      m.tokens = r.tokens
+    }
+
+    for (const field of ['streak', 'best', 'fives']) {
+      if (r[field] !== null && r[field] !== undefined) {
+        m[field] = Math.max(m[field] ?? 0, r[field])
+      }
+    }
+  }
+
+  return [...merged.values()]
+}
+
 /** The group's leaderboards for `today` and the 7 days ending it, most tokens first. */
 export function board(db, group, today) {
-  const rows = db
-    .prepare('SELECT id, nick, day, tokens, streak, best FROM scores WHERE grp = ? AND day BETWEEN ? AND ? ORDER BY day')
-    .all(group, shift(today, 6), today)
+  const rows = mergeByNick(
+    db
+      .prepare('SELECT id, nick, day, tokens, streak, best, fives FROM scores WHERE grp = ? AND day BETWEEN ? AND ? ORDER BY day')
+      .all(group, shift(today, 6), today),
+  )
   const people = new Map()
 
   for (const r of rows) {
-    const p = people.get(r.id) ?? { id: r.id, nick: r.nick, today: 0, week: 0, streak: 0, best: 0, lastDay: '' }
+    const p = people.get(personOf(r.nick)) ?? { id: r.id, nick: r.nick, today: 0, week: 0, streak: 0, best: 0, fives: 0, lastDay: '' }
+    // The 5-hour count never goes down, so the highest reported is the current one.
+    p.fives = Math.max(p.fives, r.fives ?? 0)
     p.week += r.tokens
 
     if (r.day === today) {
@@ -212,15 +278,16 @@ export function board(db, group, today) {
 
     // Rows come oldest first: the newest day wins nick, streak and record.
     p.lastDay = r.day
+    p.id = r.id
     p.nick = r.nick
     p.streak = r.streak ?? p.streak
     p.best = r.best ?? p.best
-    people.set(r.id, p)
+    people.set(personOf(r.nick), p)
   }
 
   const list = [...people.values()]
   // A streak whose newest day is older than yesterday has broken since.
-  const row = (p, tokens) => ({ id: p.id, nick: p.nick, tokens, streak: p.lastDay >= shift(today, 1) ? p.streak : 0, best: p.best })
+  const row = (p, tokens) => ({ id: p.id, nick: p.nick, tokens, streak: p.lastDay >= shift(today, 1) ? p.streak : 0, best: p.best, fives: p.fives })
   const byTokens = (a, b) => b.tokens - a.tokens
 
   return {
@@ -237,12 +304,14 @@ function span(from, to) {
 
 /** Each day's ranking in the group between `from` and `to`, newest day first, most tokens first. */
 export function history(db, group, from, to) {
-  const rows = db
-    .prepare(
-      `SELECT id, nick, day, tokens, COALESCE(streak, 0) AS streak FROM scores
-       WHERE grp = ? AND day BETWEEN ? AND ? AND tokens > 0 ORDER BY day DESC, tokens DESC`,
-    )
-    .all(group, from, to)
+  const rows = mergeByNick(
+    db
+      .prepare(
+        `SELECT id, nick, day, tokens, COALESCE(streak, 0) AS streak FROM scores
+         WHERE grp = ? AND day BETWEEN ? AND ? AND tokens > 0`,
+      )
+      .all(group, from, to),
+  ).sort((a, b) => (a.day === b.day ? b.tokens - a.tokens : a.day < b.day ? 1 : -1))
   const days = []
 
   for (const r of rows) {

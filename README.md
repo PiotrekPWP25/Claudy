@@ -5,6 +5,7 @@
 ## 👋 Dla znajomych: szybki start
 
 Krab rośnie razem z Twoją codzienną serią: dzień się liczy, gdy wykorzystasz 80% limitu 5h.
+Do tego ⚡ **licznik okien 5h**: każde okno 5h wyciśnięte na 80% to punkt (nawet kilka dziennie), a licznik nigdy nie spada.
 Za serię odblokowujesz skiny, a w rankingu widać, kto spalił więcej tokenów.
 
 **1. Instalacja (raz)**
@@ -34,6 +35,8 @@ W aplikacji desktopowej (tam `/plugin` nie działa): **+** obok pola wiadomości
 | `/pet okno` | krab w małym okienku na pulpicie |
 | `/pet zamknij` | zamyka okienko |
 | `/pet poglaszcz` | głaszcze kraba 🥰 (w panelu jest też przycisk) |
+| `/pet skin` | garderoba: lista skinów, który masz założony i ile dni serii brakuje do zablokowanych |
+| `/pet skin <numer albo nazwa>` | zakłada skin, np. `/pet skin 2` albo `/pet skin neon` (działa też w samym terminalu, bez aplikacji) |
 | `/pet-znajomi dolacz <adres-serwera>#<grupa> TwójNick` | dołącza do rankingu (linię z adresem i grupą dostaniesz od kogoś z grupy) |
 | `/pet-znajomi zaproszenie` | daje linię do wysłania kolejnej osobie |
 | `/pet-sync kod` | wysyła Twoją serię na serwer i daje kod dla drugiego komputera |
@@ -109,6 +112,11 @@ Od tej pory urządzenia liczą razem: w rankingu jesteś **jednym wierszem**, to
 z limitu 5h liczy się wyższy odczyt dnia (limit jest jeden na konto), rekord to najwyższy.
 Synchronizacja co 5 minut i po każdej odpowiedzi (najwyżej raz na minutę). `/pet-sync wyjdz` ją wyłącza.
 
+**Ten sam nick = jedna osoba.** Ranking łączy wiersze z tym samym nickiem (wielkość liter i spacje nie mają znaczenia),
+np. stary wiersz laptopa sprzed `/pet-sync`. Z takich wierszy liczy się **najwyższy** wynik dnia, nie suma —
+dlatego bez `/pet-sync` widać tylko urządzenie z większą liczbą tokenów, a z `/pet-sync` wszystkie razem.
+Różne nicki to różne osoby, więc na każdym urządzeniu dołącz z tym samym nickiem.
+
 > ⚠️ **Klucz z `/pet-sync kod` to hasło do Twojej serii** — nie wysyłaj go znajomym. Im dajesz tylko link do grupy.
 
 ### E. Coś nie działa?
@@ -117,14 +125,15 @@ Synchronizacja co 5 minut i po każdej odpowiedzi (najwyżej raz na minutę). `/
 |---|---|
 | `/pet-znajomi` mówi „Nie należysz do żadnej grupy” | Nie dołączyłeś jeszcze: punkt A.2 albo B.2. |
 | Strona pokazuje „Dziś jeszcze nikt nic nie wysłał” | Nikt z grupy nie wysłał dziś wyniku: `/pet-znajomi odswiez`, potem odśwież stronę. Sprawdź też wielkość liter w nazwie grupy. |
-| Jestem w rankingu dwa razy | Dwa urządzenia bez `/pet-sync`: zrób punkt D. |
+| Jestem w rankingu dwa razy | Masz różne nicki na urządzeniach: dołącz wszędzie z tym samym (`/pet-znajomi dolacz …`). Wiersze z jednym nickiem ranking łączy sam; żeby tokeny z urządzeń się sumowały, zrób punkt D. |
 | `/pet` albo `/pet-znajomi` „nie istnieje” | Claudy nie jest zainstalowany w tej sesji: zainstaluj go i otwórz **nową** sesję. |
 | W aplikacji desktopowej `/plugin` nie działa | Instaluj przez **+** obok pola wiadomości → **Plugins** → **Add marketplace** → `PiotrekPWP25/Claudy` → **Add plugin**. |
 | Strona pisze o tokenie | Serwer wymaga tokenu: poproś o pełne zaproszenie `https://serwer#grupa#token`. |
 
 Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5h.
 
-- **Seria limitów:** dzień liczy się do serii, gdy zużyjesz co najmniej **80% limitu 5h** (okno `five_hour` z `rateLimits` silnika, strefa Europe/Warsaw). Działa tylko na subskrypcji.
+- **Seria dzienna:** dzień liczy się do serii, gdy zużyjesz co najmniej **80% limitu 5h** (okno `five_hour` z `rateLimits` silnika, strefa Europe/Warsaw). Przerwa zeruje serię (chyba że uratuje ją mrożenie). Od niej zależą skiny. Działa tylko na subskrypcji.
+- **⚡ Licznik okien 5h:** każde okno 5h, w którym dojdziesz do 80%, dodaje jeden punkt — w jeden dzień możesz zebrać kilka (np. 4). Licznik tylko rośnie: przerwa go nie zeruje. Okno rozpoznaje się po godzinie resetu, więc dwa Twoje komputery (`/pet-sync`) liczą to samo okno raz. Widać go w panelu, w okienku, w rankingu i na stronie serwera (serwer musi mieć wersję z kolumną `fives`; starsza baza dostaje ją sama przy starcie).
 - Panel pokazuje limit 5h na żywo (z godziną resetu), dzisiejszy rekord i kalendarz 30 dni.
 - Nastrój kraba: **happy** (dziś limit wyciśnięty), **hungry** (seria trwa, dziś jeszcze nie), **sad** (brak serii).
 - **Animacje pracy Claude'a:**
@@ -146,6 +155,8 @@ Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5
   | Czapka śmigło (kręcące się śmigło) | 5 dni |
   | Dron SwarmHub (wirniki) | 7 dni |
   | Mag (kapelusz z gwiazdkami i broda) | 14 dni |
+
+  Skin zmienisz przyciskiem **Załóż** w panelu (aplikacja) albo komendą `/pet skin <numer albo nazwa>` (też w terminalu); samo `/pet skin` pokazuje listę.
 
   `/pet-test` włącza i wyłącza tryb testowy: wszystkie skiny odblokowane, seria i rekord bez zmian.
 
@@ -268,7 +279,7 @@ więc obejmuje wszystko od momentu, gdy ktoś zaczął wysyłać wyniki. Odświe
 
 Wysyłane są tylko: nick, losowe id komputera, tokeny z ostatnich 7 dni, seria i rekord — najwyżej raz na minutę.
 Kod grupy (i ewentualny token) działa jak hasło; bez kont, więc to zabawa dla znajomych, nie liga.
-Dwa komputery jednej osoby to dwa wiersze, chyba że połączysz je przez `/pet-sync` — wtedy jeden. Zwykły `http://` działa tylko dla `localhost`.
+Ten sam nick w grupie to jeden wiersz (z kilku urządzeń liczy się najwyższy wynik dnia; z `/pet-sync` urządzenia sumują się w nim). Zwykły `http://` działa tylko dla `localhost`.
 
 ## Instalacja
 

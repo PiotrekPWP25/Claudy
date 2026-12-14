@@ -8,8 +8,15 @@ import {
   baseFor,
   characterOf,
   clean,
+  cleanDevice,
   dayTokens,
+  findSkin,
+  fives,
   formatTokens,
+  MAXED_KEEP,
+  recordWindow,
+  skinCommand,
+  windowKey,
   isUnlocked,
   mergeDevices,
   mood,
@@ -57,6 +64,65 @@ test('tokens count input + output per day, the cache aside, and survive clean()'
   expect(clean({ limits: {}, skin: 'classic', best: 2 }).tokens).toBe(undefined)
   expect(dayTokens(clean(JSON.parse(JSON.stringify(data))), today)).toBe(165)
   expect(clean({ ...data, tokens: { bad: { used: 5 }, [today]: { used: -3, cache: 'x' } } }).tokens?.[today]).toEqual({ used: 0, cache: 0 })
+})
+
+test('every 5-hour window at the goal counts once, several a day, and the count never drops', async () => {
+  expect(windowKey('2026-12-05T14:00:07.123Z')).toBe('2026-12-05T14:00')
+  expect(windowKey('2026-12-05T13:56:00Z')).toBe('2026-12-05T14:00')
+  expect(windowKey(undefined)).toBe(undefined)
+  expect(windowKey('nonsense')).toBe(undefined)
+
+  let data = EMPTY
+  data = recordWindow(data, '2026-12-05T09:00', 79)
+  expect(fives(data)).toBe(0)
+  data = recordWindow(data, '2026-12-05T09:00', 80)
+  data = recordWindow(data, '2026-12-05T09:00', 95)
+  data = recordWindow(data, '2026-12-05T14:00', 88)
+  data = recordWindow(data, '2026-12-05T19:00', 100)
+  data = recordWindow(data, '2026-12-06T00:00', 81)
+  expect(fives(data)).toBe(4)
+  expect(recordWindow(data, undefined, 100)).toBe(data)
+
+  // A missed day breaks the daily streak but not the count.
+  expect(fives(clean(JSON.parse(JSON.stringify(data))))).toBe(4)
+
+  // Past MAXED_KEEP the oldest fold into a number; the count stays exact and folded windows don't count again.
+  let many = EMPTY
+  for (let i = 0; i < MAXED_KEEP + 5; i += 1) {
+    many = recordWindow(many, new Date(Date.UTC(2026, 0, 1) + i * 5 * 3600_000).toISOString().slice(0, 16), 90)
+  }
+  expect(fives(many)).toBe(MAXED_KEEP + 5)
+  expect(many.maxed?.length).toBe(MAXED_KEEP)
+  expect(fives(recordWindow(many, '2026-01-01T00:00', 90))).toBe(MAXED_KEEP + 5)
+})
+
+test('two computers that saw the same 5-hour window count it once', async () => {
+  const today = '2026-12-05'
+  const own = recordWindow(recordWindow(EMPTY, '2026-12-05T09:00', 90), '2026-12-05T14:00', 90)
+  const other = recordWindow(recordWindow(EMPTY, '2026-12-05T14:00', 85), '2026-12-05T19:00', 85)
+  const remote = { d1: cleanDevice({ personId: 'abcdef12', limits: {}, tokens: {}, best: 0, earned: {}, maxed: other.maxed })! }
+
+  expect(fives(mergeDevices(own, remote, today))).toBe(3)
+  expect(fives(mergeDevices(own, {}, today))).toBe(2)
+})
+
+test('/pet skin finds skins by number, id or name and only wears unlocked ones', async () => {
+  expect(findSkin('2')?.id).toBe('neon')
+  expect(findSkin('Czapka śmigło')?.id).toBe('propeller')
+  expect(findSkin('czapkasmiglo')?.id).toBe('propeller')
+  expect(findSkin('MAG')?.id).toBe('wizard')
+  expect(findSkin('9')).toBe(undefined)
+  expect(findSkin('')).toBe(undefined)
+
+  const data = clean({ limits: {}, skin: 'classic', best: 4 })
+  expect(skinCommand(data, '').text).toContain('1. Zielony (classic) — ✅ założony')
+  expect(skinCommand(data, '').text).toContain('🔒 5 dni serii (masz 4)')
+  expect(skinCommand(data, 'neon')).toEqual({ text: '🦀 Założono skin: Neon.', wear: 'neon' })
+  expect(skinCommand(data, 'zielony').wear).toBe(undefined)
+  expect(skinCommand(data, 'mag').wear).toBe(undefined)
+  expect(skinCommand(data, 'mag').text).toContain('14 dniach')
+  expect(skinCommand(data, 'smok').text).toContain('Nie ma skina „smok”')
+  expect(skinCommand({ ...data, test: true }, 'mag').wear).toBe('wizard')
 })
 
 test('token counts read short in Polish', async () => {
@@ -227,7 +293,7 @@ test('the pane shows the limit streak and the live 5-hour window', async ($, on)
 
   const ui = await $.ui.mount(desktopPane)
 
-  expect((await ui.find({ type: 'Text', text: /Seria limitów: 0 dni/ }))?.text).toContain('0 dni')
+  expect((await ui.find({ type: 'Text', text: /Seria dzienna: 0 dni/ }))?.text).toContain('0 dni')
   expect((await ui.find({ type: 'Text', text: /Limit 5h teraz: 42%/ }))?.text).toContain('42%')
   expect(await ui.find({ type: 'Text', text: /Garderoba/ })).toBeTruthy()
   await ui.unmount()
@@ -271,7 +337,7 @@ test('joining a group sends only nick, id and numbers, and draws the board', asy
 
   const post = JSON.parse(String(sent[0]?.body)) as Record<string, unknown>
   expect(sent[0]?.method).toBe('POST')
-  expect(Object.keys(post).sort()).toEqual(['best', 'days', 'group', 'id', 'nick', 'streak', 'today'])
+  expect(Object.keys(post).sort()).toEqual(['best', 'days', 'fives', 'group', 'id', 'nick', 'streak', 'today'])
   expect((post.days as Record<string, number>)['2026-12-01']).toBe(165)
   expect(sent[0]?.url).toBe('https://crab.example.com/score')
   expect(sent[1]?.url).toBe('https://crab.example.com/board?group=kraby&today=2026-12-01')
@@ -575,7 +641,7 @@ test('/pet-sync joins another computer: one streak, one leaderboard row', async 
   expect((JSON.parse(score?.body ?? '{}') as { days: Record<string, number> }).days[today]).toBe(1500)
 
   const ui = await $.ui.mount(desktopPane)
-  expect(await ui.find({ type: 'Text', text: /Seria limitów: 4 dni/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Seria dzienna: 4 dni/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Wspólna seria z 2 komputerów/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Osiągnięcia \d+\/\d+/ })).toBeTruthy()
   await ui.unmount()

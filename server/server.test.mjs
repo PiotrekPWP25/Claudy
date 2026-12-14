@@ -34,6 +34,41 @@ test('scores upsert, never go down, and rank by tokens', async t => {
   assert.equal(board.today.find(r => r.nick === 'Ola').streak, 3)
 })
 
+test('the 5-hour count is stored on today, never goes down, and an old client sends none', async t => {
+  const { server, post, get } = await start()
+  t.after(() => server.close())
+
+  await post({ ...score('aaaaaaaa', 'Ola', { [today]: 10 }), fives: 7 })
+  await post({ ...score('aaaaaaaa', 'Ola', { [today]: 10 }), fives: 3 })
+  await post(score('bbbbbbbb', 'Stary', { [today]: 5 }))
+
+  const board = await get('kraby', today)
+  assert.equal(board.today.find(r => r.nick === 'Ola').fives, 7)
+  assert.equal(board.week.find(r => r.nick === 'Ola').fives, 7)
+  assert.equal(board.today.find(r => r.nick === 'Stary').fives, 0)
+})
+
+test('a database made before the 5-hour count gets its column', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'claudy-'))
+  const file = join(dir, 'old.db')
+
+  try {
+    const old = new DatabaseSync(file)
+    old.exec(`CREATE TABLE scores (grp TEXT NOT NULL, id TEXT NOT NULL, nick TEXT NOT NULL, day TEXT NOT NULL,
+      tokens INTEGER NOT NULL DEFAULT 0, streak INTEGER, best INTEGER, updated_at TEXT NOT NULL, PRIMARY KEY (grp, id, day))`)
+    old.close()
+    const db = openDb(file)
+    assert.ok(db.prepare('PRAGMA table_info(scores)').all().some(c => c.name === 'fives'))
+    db.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a streak not updated since before yesterday reads as broken', async t => {
   const { server, post, get } = await start()
   t.after(() => server.close())
@@ -132,4 +167,22 @@ test('history and export need the token when the server has one', async t => {
   assert.equal((await fetch(`${base}/history?${q}`, { headers: { authorization: 'Bearer sekret' } })).status, 200)
   // The page itself holds no data, so it needs no token.
   assert.equal((await fetch(`${base}/`)).status, 200)
+})
+
+test('rows of one nick from several ids are one person: the highest count, not the sum', async t => {
+  const { server, base, post, get } = await start()
+  t.after(() => server.close())
+
+  // The laptop from before /pet-sync, then the shared id that already holds both computers' tokens.
+  await post(score('aaaaaaaa', 'piotrekpwp', { [today]: 300, [shift(today, 1)]: 50 }, 1, 2))
+  await post(score('bbbbbbbb', 'PiotrekPWP ', { [today]: 800 }, 2, 2))
+  await post(score('cccccccc', 'Ola', { [today]: 500 }, 1, 1))
+
+  const b = await get('kraby', today)
+  assert.deepEqual(b.today.map(r => [r.nick, r.tokens, r.streak]), [['PiotrekPWP', 800, 2], ['Ola', 500, 1]])
+  assert.deepEqual(b.week.map(r => [r.nick.trim(), r.tokens]), [['PiotrekPWP', 850], ['Ola', 500]])
+
+  const h = await fetch(`${base}/history?group=kraby&from=${shift(today, 6)}&to=${today}`).then(r => r.json())
+  assert.deepEqual(h.days[0].rows.map(r => r.tokens), [800, 500])
+  assert.deepEqual(h.days[1].rows.map(r => [r.nick, r.tokens]), [['piotrekpwp', 50]])
 })
