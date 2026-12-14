@@ -392,5 +392,5 @@ export function klaudiaView(extra: string, isStage: boolean): [number, number, n
     return extra === 'wizard' ? [-1.5, -8, 22, 22.2] : [-1.5, -5.5, 22, 19.7]
   }
 
-  return extra === 'wizard' ? [-0.5, -7.9, 13, 22] : extra === 'propeller' ? [-0.5, -5.4, 13, 19.5] : [-0.5, -2.2, 13, 16.3]
+  return extra === 'wizard' ? [-0.5, -7.9, 13, 22] : extra === 'propeller' || extra === 'santa' || extra === 'reindeer' ? [-0.5, -5.4, 13, 19.5] : [-0.5, -2.2, 13, 16.3]
 }

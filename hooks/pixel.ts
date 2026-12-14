@@ -1,6 +1,6 @@
 import type { Activity, Character, Reaction } from '../types'
 import { BERET_LIFT, HAT_LIFT, K, KLAUDIA_GLASSES, klaudiaParts } from './klaudia.js'
-import { BERET, hatParts, rotorParts, type Mood, type Skin } from './pet.js'
+import { BERET, hasHat, hatParts, isLowHat, rotorParts, type Mood, type Skin } from './pet.js'
 import { rasterize, type Placement } from './raster.js'
 
 // The crab as pixel art for the terminal, which draws no SVG: a grid of colors,
@@ -219,6 +219,37 @@ function hat(rect: Rect, skin: Skin, frame: number, activity: Activity): void {
     return
   }
 
+  if (skin.extra === 'santa') {
+    // Beard, red cap flopping right, white fur, and the pompom bobbing.
+    rect(3, 5.5, 6, 1, '#f8fafc')
+    rect(3.5, 6.5, 5, 1, '#f8fafc')
+    rect(4.5, 7.5, 3, 0.5, '#f8fafc')
+    rect(5, -1.5, 3, 0.5, '#dc2626')
+    rect(4, -1, 5.5, 1, '#dc2626')
+    rect(3.5, 0, 5, 1, '#dc2626')
+    rect(9, -0.5, 1.5, 1, '#b91c1c')
+    rect(3, 1, 6, 1, '#dc2626')
+    rect(2, 2, 8, 1, '#f8fafc')
+    rect(10, frame % 2 === 0 ? 0.5 : 1, 1.5, 1, '#f8fafc')
+    return
+  }
+
+  if (skin.extra === 'reindeer') {
+    // Antlers, the headband with its bell, and the red nose blinking.
+    for (const m of [1, -1]) {
+      const x = (v: number, w: number) => (m === 1 ? v : 12 - v - w)
+      rect(x(3, 0.5), -0.5, 0.5, 2.5, '#e7c9a0')
+      rect(x(1.5, 1.5), -1, 1.5, 0.5, '#e7c9a0')
+      rect(x(1.5, 0.5), -1.5, 0.5, 0.5, '#e7c9a0')
+      rect(x(3.5, 0.5), -1.5, 0.5, 1, '#e7c9a0')
+      rect(x(2, 1), 0.5, 1, 0.5, '#e7c9a0')
+    }
+    rect(3, 2, 6, 0.5, '#7f1d1d')
+    rect(5.5, 1.5, 1, 0.5, '#facc15')
+    rect(5.5, 5, 1, 0.5, frame % 2 === 0 ? '#ef4444' : '#f87171')
+    return
+  }
+
   // The painter's beret, on a crab with no hat of its own.
   if (activity === 'painting') {
     rect(3, 1.5, 6, 1, '#dc2626')
@@ -309,7 +340,7 @@ const K_REACH = 7.9
  */
 export function klaudiaPlacement(skin: Skin, columns = K_COLUMNS, rows?: number): Placement {
   const width = Math.max(40, Math.round(columns))
-  const top = skin.extra === 'wizard' ? -7.8 : skin.extra === 'propeller' ? -5.3 : -2.4
+  const top = skin.extra === 'wizard' ? -7.8 : isLowHat(skin.extra) ? -5.3 : -2.4
   const byWidth = (width - 2) / (2 * K_REACH)
   const byHeight = rows === undefined ? Infinity : (rows * 2) / (K_BOTTOM - top)
   const scale = Math.min(12, Math.max(3, Math.min(byWidth, byHeight)))
@@ -340,13 +371,13 @@ export function klaudiaPixels(
   // A party makes her jump: every other frame one unit higher.
   const lift = reaction === 'party' && frame % 2 === 0 ? 1 : 0
   const placed: Placement = { ...at, oy: at.oy - lift * at.scale }
-  const hasHat = skin.extra === 'propeller' || skin.extra === 'wizard'
+  const isHatted = hasHat(skin)
   const svg = [
     lifted(rotorParts(skin, false), 1),
-    klaudiaParts(mood, false, activity, reaction, hasHat, frame, true),
+    klaudiaParts(mood, false, activity, reaction, isHatted, frame, true),
     activity === 'thinking' ? KLAUDIA_GLASSES : '',
     lifted(hatParts(skin, false, false), HAT_LIFT),
-    activity === 'painting' && !hasHat ? lifted(BERET, BERET_LIFT) : '',
+    activity === 'painting' && !isHatted ? lifted(BERET, BERET_LIFT) : '',
   ].join('')
   const key = `${at.width}|${at.height}|${at.scale}|${lift}|${svg}`
   let figure = figures.get(key)

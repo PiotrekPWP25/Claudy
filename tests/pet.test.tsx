@@ -266,6 +266,24 @@ test('the propeller cap and the wizard draw their hats, and keep the beret off',
   expect(petSvg(cap, 'happy', 64, true)).not.toContain('animation: spin 0.3s')
 })
 
+test('the Christmas skins: Santa and the reindeer, on the crab and on Klaudia', async () => {
+  const santa = SKINS.find(s => s.id === 'santa')!
+  const reindeer = SKINS.find(s => s.id === 'reindeer')!
+
+  expect(findSkin('mikolaj')?.id).toBe('santa')
+  expect(findSkin('Renifer')?.id).toBe('reindeer')
+  expect(SKINS.map(s => s.unlockAt)).toEqual([...SKINS.map(s => s.unlockAt)].sort((a, b) => a - b))
+  expect(petSvg(santa, 'happy', 100)).toContain('class="pompom"')
+  expect(petSvg(santa, 'happy', 100)).toContain('class="beard"')
+  expect(petSvg(santa, 'happy', 100)).toContain('viewBox="-1 -3.5 14 13.5"')
+  expect(petSvg(reindeer, 'happy', 100)).toContain('class="nose"')
+  expect(petSvg(santa, 'happy', 100, false, 'painting')).not.toContain('class="beret"')
+  // Klaudia wears the hats, but keeps her own face: no beard, no red nose.
+  expect(petSvg(santa, 'happy', 100, false, undefined, 'none', 'klaudia')).toContain('class="pompom"')
+  expect(petSvg(santa, 'happy', 100, false, undefined, 'none', 'klaudia')).not.toContain('class="beard"')
+  expect(petSvg(reindeer, 'happy', 100, false, undefined, 'none', 'klaudia')).not.toContain('class="nose"')
+})
+
 const desktopPane = {
   plugin: 'crab-pet',
   component: 'Pane',

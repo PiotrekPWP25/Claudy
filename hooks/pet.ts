@@ -12,19 +12,25 @@ export type Skin = {
   unlockAt: number
   body: string
   shade: string
-  extra: 'none' | 'glow' | 'rotors' | 'propeller' | 'wizard'
+  extra: 'none' | 'glow' | 'rotors' | 'propeller' | 'wizard' | 'santa' | 'reindeer'
 }
 
 export const SKINS: readonly Skin[] = [
   { id: 'classic', name: 'Zielony', unlockAt: 0, body: '#22c55e', shade: '#15803d', extra: 'none' },
   { id: 'neon', name: 'Neon', unlockAt: 3, body: '#39ff6a', shade: '#00c13a', extra: 'glow' },
+  { id: 'santa', name: 'Mikołaj', unlockAt: 4, body: '#22c55e', shade: '#15803d', extra: 'santa' },
   { id: 'propeller', name: 'Czapka śmigło', unlockAt: 5, body: '#22c55e', shade: '#15803d', extra: 'propeller' },
   { id: 'drone', name: 'Dron SwarmHub', unlockAt: 7, body: '#22c55e', shade: '#166534', extra: 'rotors' },
+  { id: 'reindeer', name: 'Renifer', unlockAt: 10, body: '#b45309', shade: '#78350f', extra: 'reindeer' },
   { id: 'wizard', name: 'Mag', unlockAt: 14, body: '#22c55e', shade: '#15803d', extra: 'wizard' },
 ]
 
 /** A skin with its own hat: the painter's beret stays off it. */
-export const hasHat = (skin: Skin): boolean => skin.extra === 'propeller' || skin.extra === 'wizard'
+export const hasHat = (skin: Skin): boolean =>
+  skin.extra === 'propeller' || skin.extra === 'wizard' || skin.extra === 'santa' || skin.extra === 'reindeer'
+
+/** A hat about as tall as the propeller cap: the picture grows up by the same amount. */
+export const isLowHat = (extra: string): boolean => extra === 'propeller' || extra === 'santa' || extra === 'reindeer'
 
 export type Mood = 'happy' | 'hungry' | 'sad'
 
@@ -795,7 +801,10 @@ function crabParts(skin: Skin, mood: Mood, isLocked: boolean, activity: Activity
   <g class="legs-b"><rect x="4" y="7" width="1" height="2" fill="${shade}"/><rect x="9" y="7" width="1" height="2" fill="${shade}"/></g>`
 }
 
-/** The skin's hat (and the wizard's beard), drawn on the crab; a locked skin draws it dark. */
+/**
+ * The skin's hat, drawn on the crab; a locked skin draws it dark. `hasBeard` adds what goes
+ * on the crab's face too (the wizard's and Santa's beard, the reindeer's nose); Klaudia has her own face.
+ */
 export function hatParts(skin: Skin, isLocked: boolean, hasBeard = true): string {
   const c = (color: string, dark = '#161d16') => (isLocked ? dark : color)
 
@@ -832,6 +841,38 @@ export function hatParts(skin: Skin, isLocked: boolean, hasBeard = true): string
     <rect class="star" x="5.6" y="-1.6" width="0.6" height="0.6" fill="${c('#fde047')}"/>
     <rect class="star s-b" x="6.6" y="-0.2" width="0.5" height="0.5" fill="${c('#fde047')}"/>
     <rect class="star s-c" x="4.6" y="0.2" width="0.4" height="0.4" fill="${c('#fde047')}"/>
+  </g>`
+  }
+
+  if (skin.extra === 'santa') {
+    // A red cap flopping to the right, white fur, a bobbing pompom, and a round white beard.
+    const beard = hasBeard
+      ? `<path class="beard" d="M3.4 5.4 H8.6 Q8.8 7.3 6 8.3 Q3.2 7.3 3.4 5.4 Z" fill="${c('#f8fafc', '#1b241b')}"/>`
+      : ''
+
+    return `${beard}
+  <g class="hat">
+    <path d="M2.8 2.2 Q3.6 -1.7 7.2 -1.5 Q9.9 -1.2 10.9 1.3 L10 1.7 Q9.2 0.4 8.1 0.5 Q9.2 1.2 9.2 2.2 Z" fill="${c('#dc2626')}"/>
+    <path d="M7.2 -1.5 Q9.9 -1.2 10.9 1.3 L10 1.7 Q9.2 0.4 8.1 0.5 Q8.3 -0.6 7.2 -1.5 Z" fill="${c('#b91c1c')}"/>
+    <rect x="2" y="1.8" width="8" height="1.1" rx="0.5" fill="${c('#f8fafc', '#1b241b')}"/>
+    <circle class="pompom" cx="10.9" cy="1.6" r="0.75" fill="${c('#f8fafc', '#1b241b')}"/>
+  </g>`
+  }
+
+  if (skin.extra === 'reindeer') {
+    // Antlers on a headband, a little gold bell, and the red nose (on the crab).
+    const antler = (m: 1 | -1) => {
+      const x = (v: number) => 6 + m * (v - 6)
+
+      return `M${x(3.6)} 2.4 L${x(3)} 0 L${x(1.6)} -1.5 M${x(3)} 0 L${x(3.9)} -1.6 M${x(3.25)} 1 L${x(2)} 0.5`
+    }
+    const nose = hasBeard ? `<circle class="nose" cx="6" cy="5.2" r="0.55" fill="${c('#ef4444')}"/>` : ''
+
+    return `${nose}
+  <g class="hat">
+    <path d="${antler(1)} ${antler(-1)}" fill="none" stroke="${c('#e7c9a0', '#1b241b')}" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M2.8 2.7 Q6 1.2 9.2 2.7" fill="none" stroke="${c('#7f1d1d')}" stroke-width="0.45"/>
+    <circle cx="6" cy="1.95" r="0.4" fill="${c('#facc15')}"/>
   </g>`
   }
 
@@ -1021,7 +1062,7 @@ export function petSvg(
       ? [-2, -6.5, 23, 16]
       : skin.extra === 'wizard'
         ? [-1, -6, 14, 16]
-        : skin.extra === 'propeller'
+        : isLowHat(skin.extra)
           ? [-1, -3.5, 14, 13.5]
           : [-1, -2, 14, 12]
   // Her hats and the beret sit higher, on top of her head; the glasses are her own.
@@ -1038,7 +1079,8 @@ export function petSvg(
     ? ''
     : `.prop { transform-box: fill-box; transform-origin: 50% 50%; animation: spin 0.3s linear infinite; }
   .star { animation: twinkle 1.6s ease-in-out infinite; } .s-b { animation-delay: 0.5s; } .s-c { animation-delay: 1s; }
-  .beard { transform-box: fill-box; transform-origin: 50% 0%; animation: sway 2.4s ease-in-out infinite; }`
+  .beard { transform-box: fill-box; transform-origin: 50% 0%; animation: sway 2.4s ease-in-out infinite; }
+  .pompom { animation: bob 1.2s ease-in-out infinite; } .nose { animation: twinkle 1.4s ease-in-out infinite; }`
   const height = Math.round((size * vh) / vw)
   const motion = isLocked ? '' : doing === 'idle' ? MOTION[mood] : ACTIVITY_MOTION[doing]
   const react = isLocked || reaction === 'none' ? undefined : reaction
