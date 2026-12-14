@@ -6,6 +6,7 @@ import {
   activityFor,
   addTokens,
   baseFor,
+  characterOf,
   clean,
   cleanDevice,
   dayTokens,
@@ -21,6 +22,7 @@ import {
   mood,
   newAchievements,
   parseBoard,
+  parseCharacter,
   parseDevices,
   parseFriends,
   parseSync,
@@ -642,5 +644,75 @@ test('/pet-sync joins another computer: one streak, one leaderboard row', async 
   expect(await ui.find({ type: 'Text', text: /Seria dzienna: 4 dni/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Wspólna seria z 2 komputerów/ })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Osiągnięcia \d+\/\d+/ })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('Klaudia: chosen and kept, drawn with her faces, poses and the shared props', async () => {
+  expect(characterOf(clean({ limits: {}, skin: 'classic', best: 0 }))).toBe('crab')
+  expect(clean({ limits: {}, skin: 'classic', best: 0, character: 'klaudia' }).character).toBe('klaudia')
+  expect(clean({ limits: {}, skin: 'classic', best: 0, character: 'nope' }).character).toBe(undefined)
+  expect(parseCharacter('Klaudia')).toBe('klaudia')
+  expect(parseCharacter('krab')).toBe('crab')
+  expect(parseCharacter('kot')).toBe(undefined)
+
+  const skin = SKINS[0]!
+  const dere = petSvg(skin, 'happy', 100, false, undefined, 'none', 'klaudia')
+  expect(dere).toContain('class="crab klaudia"')
+  expect(dere).toContain('class="tail-l"')
+  expect(dere).toContain('class="claw-l"')
+  // Hungry is tsun: arms crossed and the anger mark.
+  const tsun = petSvg(skin, 'hungry', 100, false, 'idle', 'none', 'klaudia')
+  expect(tsun).toContain('class="arms-crossed"')
+  expect(tsun).toContain('class="anger"')
+  // No streak is no reason to cry: she smiles a little, no tear.
+  expect(petSvg(skin, 'sad', 100, false, 'idle', 'none', 'klaudia')).not.toContain('class="tear"')
+  expect(petSvg(skin, 'happy', 100, false, 'idle', 'oops', 'klaudia')).toContain('class="anger"')
+
+  // The props and her own glasses; the crab's beard stays off her.
+  expect(petSvg(skin, 'happy', 100, false, 'thinking', 'none', 'klaudia')).toContain('class="glasses"')
+  expect(petSvg(skin, 'happy', 100, false, 'coding', 'none', 'klaudia')).toContain('class="laptop"')
+  expect(petSvg(skin, 'happy', 100, false, 'painting', 'none', 'klaudia')).toContain('class="beret"')
+  const wizard = SKINS.find(s => s.id === 'wizard')!
+  expect(petSvg(wizard, 'happy', 100, false, undefined, 'none', 'klaudia')).toContain('class="hat"')
+  expect(petSvg(wizard, 'happy', 100, false, undefined, 'none', 'klaudia')).not.toContain('class="beard"')
+  expect(petSvg(skin, 'happy', 64, true, undefined, 'none', 'klaudia')).not.toContain('class="lids"')
+
+  // In pixels: her own picture, animated, one per mood and activity.
+  const cells = crabCells(skin, 'happy', 'idle', 0, 'none', 'klaudia')
+  expect(cells).not.toBe(crabCells(skin, 'happy', 'idle', 0))
+  expect(crabCells(skin, 'happy', 'idle', 1, 'none', 'klaudia')).not.toBe(cells)
+  const pictures = new Set(
+    (['happy', 'hungry', 'sad'] as const).map(m => crabCells(skin, m, 'idle', 0, 'none', 'klaudia')).concat(
+      (['thinking', 'coding', 'painting', 'planning'] as const).map(a => crabCells(skin, 'happy', a, 3, 'none', 'klaudia')),
+    ),
+  )
+  expect(pictures.size).toBe(7)
+  expect(new Set(SKINS.map(s => crabCells(s, 'happy', 'idle', 0, 'none', 'klaudia'))).size).toBe(SKINS.length)
+})
+
+test('/pet postac switches to Klaudia and the pane shows her', async ($, on) => {
+  const store = new Map<string, unknown>()
+  on('command.register', () => ({ value: { command: 'pet' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('store.get', (_, e) => ({ value: store.get(e.key) }))
+  on('store.set', (_, e) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('clock.now', () => ({ value: Date.UTC(2026, 11, 5, 12) }))
+  on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000 }, rateLimits: [] } }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const bad = await $.command.run({ command: 'pet', args: 'postac kot' } as Parameters<typeof $.command.run>[0])
+  expect(JSON.stringify(bad)).toContain('/pet postac klaudia')
+  const reply = await $.command.run({ command: 'pet', args: 'postać Klaudia' } as Parameters<typeof $.command.run>[0])
+  expect(JSON.stringify(reply)).toContain('Klaudia')
+
+  const ui = await $.ui.mount(desktopPane)
+  expect(await ui.find({ type: 'Text', text: /Zaczynamy nową serię/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Wybrana/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Postać/ })).toBeTruthy()
   await ui.unmount()
 })

@@ -1,9 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
-import type { Activity, Board, BoardView, Friends, LimitWindow, PetData, Reaction, Remote, SyncConfig } from '../types'
+import type { Activity, Board, BoardView, Character, Friends, LimitWindow, PetData, Reaction, Remote, SyncConfig } from '../types'
 import {
   ACHIEVEMENTS,
+  CHARACTERS,
   ACTIVITY_TEXT,
   EMPTY,
   FREEZE_MAX,
@@ -15,6 +16,7 @@ import {
   barSvg,
   baseFor,
   calendarSvg,
+  characterOf,
   clean,
   cleanDevice,
   dayKey,
@@ -29,6 +31,7 @@ import {
   newKey,
   nextSkin,
   parseBoard,
+  parseCharacter,
   parseDevices,
   parseFriends,
   parseSync,
@@ -46,7 +49,7 @@ import {
   syncInviteOf,
   weekTokens,
 } from './pet.js'
-import { COLUMNS, ROWS, crabCells } from './pixel.js'
+import { petRaster } from './pixel.js'
 import { WINDOWS_BROWSERS, fileUrl, launchers, stateJs, windowHtml, type Platform, type WindowState } from './window.js'
 
 // No model calls. The 5-hour limit readings and token counts come from the
@@ -74,6 +77,26 @@ const MOOD_TEXT = {
   hungry: `Głodny… wykorzystaj dziś ${LIMIT_GOAL}% limitu 5h, żeby seria nie przepadła.`,
   sad: `Smutny. Wykorzystaj ${LIMIT_GOAL}% limitu 5h i zacznij nową serię.`,
 } as const
+
+/** What Klaudia says instead: the same news, tsundere. */
+const KLAUDIA_MOOD_TEXT = {
+  happy: `„Hmph, limit 5h wyciśnięty. N-nie żebym była z ciebie dumna!”`,
+  hungry: `„Baka! Wykorzystaj dziś ${LIMIT_GOAL}% limitu 5h, bo seria przepadnie!”`,
+  sad: `„Zaczynamy nową serię? Wykorzystaj ${LIMIT_GOAL}% limitu 5h. N-nie żebym na ciebie czekała!”`,
+} as const
+
+const KLAUDIA_REACTION_TEXT: Record<Reaction, string> = {
+  none: '',
+  oops: '💢 B-baka! Coś nie wyszło!',
+  party: '🎉 N-no dobra, udało się. Ale to nic nie znaczy!',
+  love: '💗 …t-tylko tym razem.',
+}
+
+/** The lines of the chosen character. */
+const textsOf = (who: Character) =>
+  who === 'klaudia'
+    ? { mood: KLAUDIA_MOOD_TEXT, reaction: KLAUDIA_REACTION_TEXT, emoji: '🎀', name: 'Klaudia', pet: 'Pogłaszcz po głowie 🎀' }
+    : { mood: MOOD_TEXT, reaction: REACTION_TEXT, emoji: '🦀', name: 'Krab', pet: 'Pogłaszcz 🦀' }
 
 async function load($: EngineInterface): Promise<PetData> {
   const stored = await $.store.get(STORE_KEY)
@@ -160,16 +183,18 @@ async function windowState($: EngineInterface): Promise<WindowState> {
   const me = await read($, friends)
   const feeling = mood(data, today)
   const skin = SKINS.find(s => s.id === data.skin) ?? SKINS[0]!
+  const who = characterOf(data)
+  const texts = textsOf(who)
   const days = streak(data, today)
   const rank = (ranks?.today ?? []).findIndex(r => r.id === me?.id) + 1
   const lines = [
-    react !== 'none' ? REACTION_TEXT[react] : doing === 'idle' ? MOOD_TEXT[feeling] : ACTIVITY_TEXT[doing],
+    react !== 'none' ? texts.reaction[react] : doing === 'idle' ? texts.mood[feeling] : ACTIVITY_TEXT[doing],
     `🪙 Dziś ${formatTokens(dayTokens(data, today))} tokenów${rank > 0 ? ` · 🏆 #${rank}` : ''}`,
   ]
 
   return {
-    svg: petSvg(skin, feeling, 220, false, doing, react),
-    title: `🦀 ${skin.name} · 🔥 ${days} ${days === 1 ? 'dzień' : 'dni'} · ⚡ ${fives(data)}`,
+    svg: petSvg(skin, feeling, 220, false, doing, react, who),
+    title: `${texts.emoji} ${who === 'klaudia' ? `Klaudia · ${skin.name}` : skin.name} · 🔥 ${days} ${days === 1 ? 'dzień' : 'dni'} · ⚡ ${fives(data)}`,
     text: lines.join('\n'),
   }
 }
@@ -854,7 +879,11 @@ async function closeWindow($: EngineInterface): Promise<string> {
 
 // ---- the terminal's pixel crab, animated in place ----
 
-const CRAB_KEY = 'crab'
+/** The Raster's key: a new size (another character, a taller hat) mounts a new Raster. */
+const rasterKey = (r: { columns: number; rows: number }) => `crab-${r.columns}x${r.rows}`
+/** The terminal pane's size, as the last draw reported it: Klaudia's picture fills it. */
+let paneColumns: number | undefined
+let paneRows: number | undefined
 const FRAME_MS = 350
 let frame = 0
 let ticker: { cancel: () => void } | undefined
@@ -879,8 +908,8 @@ function animate($: EngineInterface): void {
       const today = dayKey(await $.clock.now())
       const data = await shown($, today)
       const skin = SKINS.find(s => s.id === data.skin) ?? SKINS[0]!
-      const cells = crabCells(skin, mood(data, today), await read($, activity), frame, await read($, reaction))
-      const result = await $.ui.blit({ requestId: PANE, key: CRAB_KEY, cells })
+      const picture = petRaster(skin, mood(data, today), await read($, activity), frame, await read($, reaction), characterOf(data), paneColumns, paneRows)
+      const result = await $.ui.blit({ requestId: PANE, key: rasterKey(picture), cells: picture.cells })
 
       // Nothing mounted any more (pane closed, or another surface): the next terminal draw starts it again.
       if (result.deny !== undefined) {
@@ -919,7 +948,7 @@ export const register: Register = on => {
     await update($, pet, () => EMPTY)
     await save($, await load($))
     await setActivity($, 'idle')
-    await $.command.register({ name: 'pet', description: 'Otwórz panel Claudy (/pet okno · /pet zamknij · /pet skin [nazwa]: zmiana skina)' })
+    await $.command.register({ name: 'pet', description: 'Otwórz panel Claudy (/pet okno · /pet zamknij · /pet skin [nazwa] · /pet postac krab|klaudia)' })
     await $.command.register({ name: 'pet-test', description: 'Claudy: włącz/wyłącz tryb testowy (wszystkie skiny odblokowane)' })
     await $.command.register({ name: 'pet-znajomi', description: 'Claudy: ranking znajomych (dolacz <url>#<grupa> <nick> · zaproszenie · odswiez · wyjdz)' })
     await $.command.register({ name: 'pet-sync', description: 'Claudy: ta sama seria na kilku komputerach (kod · dolacz <kod> · wyjdz)' })
@@ -964,14 +993,29 @@ export const register: Register = on => {
     }
 
     if (word === 'poglaszcz' || word === 'pogłaszcz' || word === 'glaskaj' || word === 'głaskaj' || word === 'pet') {
+      const who = characterOf(await load($))
       await petCrab($)
       await openPane($)
-      return { text: '🦀🥰 Krab mruczy z zadowolenia.' }
+      return { text: who === 'klaudia' ? '🎀 „N-nie głaszcz mnie po głowie! …no dobra, jeszcze raz.”' : '🦀🥰 Krab mruczy z zadowolenia.' }
+    }
+
+    const [verb = '', name = ''] = word.split(/\s+/)
+
+    if (verb === 'postac' || verb === 'postać' || verb === 'character') {
+      const who = parseCharacter(name)
+
+      if (who === undefined) {
+        return { text: `Postać: /pet postac krab · /pet postac klaudia (teraz: ${textsOf(characterOf(await load($))).name})` }
+      }
+
+      await save($, { ...(await load($)), character: who })
+      await openPane($)
+      return { text: who === 'klaudia' ? '🎀 Klaudia: „Hmph. N-nie żebym się cieszyła, że to ja…”' : '🦀 Krab wraca do panelu.' }
     }
 
     await openPane($)
 
-    return { text: 'Claudy otwarty. /pet okno: krab w okienku na pulpicie.' }
+    return { text: 'Claudy otwarty. /pet okno: postać w okienku na pulpicie · /pet postac krab|klaudia' }
   })
 
   on('command.run', { command: 'pet-test' }, async $ => {
@@ -1101,7 +1145,9 @@ export const register: Register = on => {
     const days = info.streak
     const earnedCount = ACHIEVEMENTS.filter(a => data.earned?.[a.id] !== undefined).length
     const computers = 1 + Object.keys(others).length
-    const doingText = react !== 'none' ? REACTION_TEXT[react] : doing === 'idle' ? '' : ACTIVITY_TEXT[doing]
+    const who = characterOf(data)
+    const texts = textsOf(who)
+    const doingText = react !== 'none' ? texts.reaction[react] : doing === 'idle' ? '' : ACTIVITY_TEXT[doing]
 
     if (me !== null) {
       pullIfStale($, ranks, now)
@@ -1128,35 +1174,48 @@ export const register: Register = on => {
     const wear = (id: string) => () => {
       void load($).then(fresh => save($, { ...fresh, skin: id }))
     }
+    const choose = (id: Character) => () => {
+      void load($).then(fresh => save($, { ...fresh, character: id }))
+    }
 
     // The terminal draws no SVG: the crab as animated pixel art, and the figures as text.
     if (e.surface === 'terminal') {
       const { Raster } = $.ui.resolve(e)
+      const size = e.props as { bodyColumns?: unknown; scroll?: { bodyRows?: unknown } }
+      // A column spare on the right, so the picture never wraps; rows left for the text under it.
+      paneColumns = typeof size.bodyColumns === 'number' && size.bodyColumns > 0 ? size.bodyColumns - 1 : undefined
+      const bodyRows = size.scroll?.bodyRows
+      const limitLine = `Limit 5h teraz: ${nowText}. Dziś max ${todayMax}/${LIMIT_GOAL}%. ${texts.mood[feeling]}`
+      // The lines of text under the picture (a long one wraps), and one row spare.
+      const textRows =
+        7 + (paneColumns !== undefined ? Math.ceil(limitLine.length / paneColumns) - 1 : 1) + (me !== null ? 1 + Math.min(5, ranks?.today.length ?? 0) : 0)
+      paneRows = typeof bodyRows === 'number' && bodyRows > textRows + 10 ? bodyRows - textRows : undefined
+      const picture = petRaster(skin, feeling, doing, frame, react, who, paneColumns, paneRows)
       animate($)
 
       return (
         <Box flexDirection="column">
-          <Raster key={CRAB_KEY} columns={COLUMNS} rows={ROWS} cells={crabCells(skin, feeling, doing, frame, react)} />
-          <Text bold>🦀 Claudy ({skin.name}) {doingText}</Text>
+          <Raster key={rasterKey(picture)} columns={picture.columns} rows={picture.rows} cells={picture.cells} />
+          <Text bold>{texts.emoji} Claudy ({who === 'klaudia' ? `Klaudia, ${skin.name}` : skin.name}) {doingText}</Text>
           <Text>🔥 Seria dzienna: {days} dni (rekord {data.best}) · ❄️ {info.freezes}/{FREEZE_MAX} · ⚡ Okna 5h: {fiveCount}</Text>
-          <Text dimColor>Limit 5h teraz: {nowText}. Dziś max {todayMax}/{LIMIT_GOAL}%. {MOOD_TEXT[feeling]}</Text>
+          <Text dimColor>{limitLine}</Text>
           <Text dimColor>🪙 {tokensText}</Text>
           {me !== null && <Text bold>🏆 Ranking „{me.group}” (dziś)</Text>}
           {me !== null && (ranks?.today ?? []).slice(0, 5).map((r, i) => <Text key={r.id}>{rowText(r, i)}</Text>)}
           <Text dimColor>🏅 Osiągnięcia: {earnedCount}/{ACHIEVEMENTS.length}{config !== null ? ` · 💻 ${computers} komputery` : ''}</Text>
-          <Text dimColor>/pet okno: krab w okienku na pulpicie · /pet poglaszcz</Text>
+          <Text dimColor>/pet okno: postać w okienku na pulpicie · /pet poglaszcz · /pet postac krab|klaudia</Text>
         </Box>
       )
     }
 
     const { Svg } = $.ui.resolve(e)
-    const alt = `Krab ${skin.name}${doingText === '' ? `, ${feeling}` : `: ${doingText}`}`
+    const alt = `${texts.name} ${skin.name}${doingText === '' ? `, ${feeling}` : `: ${doingText}`}`
 
     // The small widget form: the crab at work, the streak and today's limit.
     if (e.props.placement === 'widget') {
       return (
         <Box flexDirection="row" alignItems="center" gap={1}>
-          <Svg source={petSvg(skin, feeling, 92, false, doing, react)} alt={alt} width={92} isInteractive />
+          <Svg source={petSvg(skin, feeling, 92, false, doing, react, who)} alt={alt} width={92} isInteractive />
           <Box flexDirection="column">
             <Text bold>🔥 {days} {days === 1 ? 'dzień' : 'dni'}{info.freezes > 0 ? ` · ❄️ ${info.freezes}` : ''} · ⚡ {fiveCount}</Text>
             <Text dimColor>{doingText === '' ? `Limit 5h: ${live === null ? '–' : `${Math.round(live.percent)}%`}` : doingText}</Text>
@@ -1176,15 +1235,15 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap={2} padding={1}>
         <Box flexDirection="column" alignItems="center" gap={1}>
-          <Svg source={petSvg(skin, feeling, 230, false, doing, react)} alt={alt} width={230} isInteractive />
+          <Svg source={petSvg(skin, feeling, 230, false, doing, react, who)} alt={alt} width={230} isInteractive />
           <Text bold>🔥 Seria dzienna: {days} {days === 1 ? 'dzień' : 'dni'} · ⚡ Okna 5h: {fiveCount}</Text>
           <Text dimColor>⚡ każde okno 5h wyciśnięte na {LIMIT_GOAL}% to punkt (kilka dziennie); licznik nigdy nie spada</Text>
-          <Text dimColor>{doingText === '' ? MOOD_TEXT[feeling] : doingText}</Text>
+          <Text dimColor>{doingText === '' ? texts.mood[feeling] : doingText}</Text>
           <Text dimColor>
             ❄️ Mrożenia: {info.freezes}/{FREEZE_MAX} (1 za każde 7 dni serii; ratuje jeden opuszczony dzień)
           </Text>
           <Button key="pet-crab" variant="secondary" onPress={() => void petCrab($).catch(() => undefined)}>
-            Pogłaszcz 🦀{(data.pets ?? 0) > 0 ? ` (${data.pets})` : ''}
+            {texts.pet}{(data.pets ?? 0) > 0 ? ` (${data.pets})` : ''}
           </Button>
         </Box>
 
@@ -1246,6 +1305,23 @@ export const register: Register = on => {
         </Box>
 
         <Box flexDirection="column" gap={1}>
+          <Text bold>Postać</Text>
+          <Box flexDirection="row" gap={2} flexWrap="wrap">
+            {CHARACTERS.map(ch => (
+              <Box key={`char-${ch.id}`} flexDirection="column" alignItems="center" gap={1}>
+                <Svg source={petSvg(skin, 'happy', 64, false, undefined, 'none', ch.id)} alt={ch.name} width={64} />
+                <Text>{ch.emoji} {ch.name}</Text>
+                {ch.id === who ? (
+                  <Text color="success">Wybrana</Text>
+                ) : (
+                  <Button key={`choose-${ch.id}`} variant="secondary" onPress={choose(ch.id)}>Wybierz</Button>
+                )}
+              </Box>
+            ))}
+          </Box>
+        </Box>
+
+        <Box flexDirection="column" gap={1}>
           <Text bold>Garderoba</Text>
           <Box flexDirection="row" gap={2} flexWrap="wrap">
             {SKINS.map(s => {
@@ -1253,7 +1329,7 @@ export const register: Register = on => {
 
               return (
                 <Box key={s.id} flexDirection="column" alignItems="center" gap={1}>
-                  <Svg source={petSvg(s, 'happy', 64, !isOpen)} alt={isOpen ? s.name : `${s.name} (zablokowany)`} width={64} isInteractive={isOpen} />
+                  <Svg source={petSvg(s, 'happy', 64, !isOpen, undefined, 'none', who)} alt={isOpen ? s.name : `${s.name} (zablokowany)`} width={64} isInteractive={isOpen} />
                   <Text>{s.name}</Text>
                   {!isOpen ? (
                     <Text dimColor>🔒 {s.unlockAt} dni serii</Text>

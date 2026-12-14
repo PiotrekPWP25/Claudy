@@ -160,6 +160,22 @@ Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5
 
   `/pet-test` włącza i wyłącza tryb testowy: wszystkie skiny odblokowane, seria i rekord bez zmian.
 
+## 🎀 Postać: krab albo Klaudia
+
+Zamiast kraba możesz mieć **Klaudię**, tsundere asystentkę: rude kucyki, turkusowe kokardki, granatowy żakiet.
+Wybierasz w panelu (sekcja **Postać**) albo komendą `/pet postac klaudia` (powrót: `/pet postac krab`).
+Seria, skiny, osiągnięcia i ranking są wspólne dla obu postaci, zmienia się tylko rysunek i teksty.
+W terminalu Klaudia zajmuje ok. 62 kolumny × 26 wierszy (z kapeluszem maga 31), więcej niż krab (38 × 14).
+
+| Stan | Klaudia |
+|---|---|
+| limit wyrobiony (happy) | „dere”: uśmiech, rumieńce, macha |
+| seria trwa, dziś jeszcze nie (hungry) | „tsun”: skrzyżowane ręce, 💢, „Baka!” |
+| brak serii (sad) | spokojna, lekki uśmiech: „Zaczynamy nową serię?” (nie płacze) |
+| błąd narzędzia | 💢 i kropla potu zamiast „!” |
+
+Czapka-śmigło, kapelusz maga (bez brody), wirniki drona i beret pasują też na nią.
+
 ## ❄️ Mrożenie serii
 
 Za każde **7 dni serii** dostajesz jedno mrożenie (najwyżej **2** naraz). Jeden dzień bez 80% limitu zużywa mrożenie,
@@ -206,7 +222,9 @@ i w razie czego wróci przez `/pet-sync dolacz`.
 hooks/hooks.json             rejestruje moduł
 hooks/register.tsx           panel / UI kraba
 hooks/pet.ts                 logika serii, nastroju, skórek, tokenów i rysunki SVG
-hooks/pixel.ts               krab jako pixel-art dla terminala (Raster, półbloki ▀)
+hooks/pixel.ts               krab i Klaudia jako pixel-art dla terminala (Raster, półbloki ▀)
+hooks/klaudia.ts             Klaudia: rysunek SVG, miny (tsun/dere) i pozy rąk
+hooks/raster.ts              mały rasteryzer SVG → piksele (Klaudia w terminalu, z wygładzaniem)
 hooks/window.ts              okienko na pulpicie: strona, state.js, komendy otwarcia na Mac/Linux/Windows
 .claude-plugin/marketplace.json  repo jako marketplace: /plugin install crab-pet --marketplace PiotrekPWP25/Claudy
 docs/vtuber-research.md      research: anime VTuber zamiast kraba (modele, licencje, biblioteki)

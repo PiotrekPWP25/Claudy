@@ -13,6 +13,8 @@ export type PetData = {
   earned?: Record<string, string>
   /** How many times the crab was petted. */
   pets?: number
+  /** Who lives in the pane; the crab when missing. */
+  character?: Character
   /** 5-hour windows used to the goal, by id (reset time, UTC, YYYY-MM-DDTHH:MM); the newest MAXED_KEEP. */
   maxed?: string[]
   /** Maxed windows folded out of `maxed` because they were old; part of the count. */
@@ -20,6 +22,9 @@ export type PetData = {
   /** The newest window folded into `fivesOld`: windows up to it are counted already. */
   foldedUntil?: string
 }
+
+/** The pet's character: the crab, or Klaudia the tsundere assistant. */
+export type Character = 'crab' | 'klaudia'
 
 /** What another of your computers last sent to the sync server. */
 export type DeviceData = {
