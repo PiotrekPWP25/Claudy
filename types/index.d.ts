@@ -3,6 +3,8 @@ export type PetData = {
   limits: Record<string, number>
   /** The skin being worn. */
   skin: string
+  /** Shell color id (`COLORS` in pet.ts); none = the skin's own color. */
+  color?: string
   /** Longest streak ever reached. */
   best: number
   /** Test mode (`/pet-test`): every skin unlocked, the streak and the record untouched. */

@@ -225,6 +225,65 @@ export function skinCommand(data: PetData, word: string): { text: string; wear?:
   return { text: `🦀 Założono skin: ${skin.name}.`, wear: skin.id }
 }
 
+/** A shell color, free for everyone; it repaints any skin (the hats keep their own colors). */
+export type CrabColor = { id: string; name: string; body: string; shade: string }
+
+export const COLORS: readonly CrabColor[] = [
+  { id: 'green', name: 'Zielony', body: '#22c55e', shade: '#15803d' },
+  { id: 'red', name: 'Czerwony', body: '#ef4444', shade: '#b91c1c' },
+  { id: 'orange', name: 'Pomarańczowy', body: '#f97316', shade: '#c2410c' },
+  { id: 'yellow', name: 'Żółty', body: '#facc15', shade: '#a16207' },
+  { id: 'teal', name: 'Turkusowy', body: '#14b8a6', shade: '#0f766e' },
+  { id: 'blue', name: 'Niebieski', body: '#3b82f6', shade: '#1d4ed8' },
+  { id: 'purple', name: 'Fioletowy', body: '#a855f7', shade: '#7e22ce' },
+  { id: 'pink', name: 'Różowy', body: '#f472b6', shade: '#be185d' },
+  { id: 'brown', name: 'Brązowy', body: '#b45309', shade: '#78350f' },
+  { id: 'gray', name: 'Szary', body: '#94a3b8', shade: '#475569' },
+]
+
+/** The skin as worn: in the chosen shell color, or its own when none is chosen. */
+export const paint = (skin: Skin, color?: string): Skin => {
+  const c = COLORS.find(x => x.id === color)
+  return c === undefined ? skin : { ...skin, body: c.body, shade: c.shade }
+}
+
+/** The worn skin, painted. */
+export const wornSkin = (data: PetData): Skin => paint(SKINS.find(s => s.id === data.skin) ?? SKINS[0]!, data.color)
+
+/** A color by its number on the list (0 = the skin's own), id or name. */
+export function findColor(word: string): CrabColor | 'own' | undefined {
+  const key = plain(word)
+  if (key === '') return undefined
+  if (key === '0' || key === 'wlasny' || key === 'domyslny' || key === 'reset' || key === 'skin') return 'own'
+  const index = /^\d+$/.test(key) ? Number(key) - 1 : -1
+
+  return COLORS[index] ?? COLORS.find(c => plain(c.id) === key || plain(c.name) === key)
+}
+
+export function colorList(data: PetData): string {
+  const mark = (on: boolean) => (on ? ' ✅' : '')
+  const lines = [
+    `0. Kolor skina (własny)${mark(data.color === undefined)}`,
+    ...COLORS.map((c, i) => `${i + 1}. ${c.name} (${c.id})${mark(data.color === c.id)}`),
+  ]
+
+  return ['🎨 Kolory pancerza (wszystkie od razu dostępne, pasują do każdego skina):', ...lines, '', 'Zmień: /pet kolor <numer albo nazwa>, np. /pet kolor niebieski · /pet kolor 0 wraca do koloru skina'].join('\n')
+}
+
+/** `/pet kolor [name]`: what to answer, and the color to set (`null` = back to the skin's own). */
+export function colorCommand(data: PetData, word: string): { text: string; set?: string | null } {
+  if (word.trim() === '') return { text: colorList(data) }
+
+  const color = findColor(word)
+  if (color === undefined) return { text: `Nie ma koloru „${word.trim()}”.\n\n${colorList(data)}` }
+  if (color === 'own') {
+    return data.color === undefined ? { text: '🎨 Krab już ma kolor skina.' } : { text: '🎨 Wrócił kolor skina.', set: null }
+  }
+  if (color.id === data.color) return { text: `🎨 Krab już jest ${color.name.toLowerCase()}.` }
+
+  return { text: `🎨 Nowy kolor pancerza: ${color.name}.`, set: color.id }
+}
+
 /** What the store held, made safe to read. The old turn counts (`days`) are dropped. */
 export function clean(value: unknown): PetData {
   if (typeof value !== 'object' || value === null) {
@@ -256,7 +315,14 @@ export function clean(value: unknown): PetData {
     }
   }
 
-  const base: PetData = test ? { limits, skin: wearable, best, test } : { limits, skin: wearable, best }
+  const color = COLORS.some(c => c.id === raw.color) ? (raw.color as string) : undefined
+  const base: PetData = {
+    limits,
+    skin: wearable,
+    best,
+    ...(test ? { test } : {}),
+    ...(color !== undefined ? { color } : {}),
+  }
   const earned = cleanEarned(raw.earned)
   const pets = count(raw.pets)
 

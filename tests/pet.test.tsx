@@ -10,6 +10,9 @@ import {
   cleanDevice,
   dayTokens,
   findSkin,
+  colorCommand,
+  paint,
+  wornSkin,
   fives,
   formatTokens,
   MAXED_KEEP,
@@ -121,6 +124,24 @@ test('/pet skin finds skins by number, id or name and only wears unlocked ones',
   expect(skinCommand(data, 'mag').text).toContain('14 dniach')
   expect(skinCommand(data, 'smok').text).toContain('Nie ma skina „smok”')
   expect(skinCommand({ ...data, test: true }, 'mag').wear).toBe('wizard')
+})
+
+test('/pet kolor repaints any skin, free for everyone, and survives clean()', async () => {
+  const data = clean({ limits: {}, skin: 'wizard', best: 0, test: true })
+  expect(colorCommand(data, '').text).toContain('0. Kolor skina (własny) ✅')
+  expect(colorCommand(data, 'niebieski')).toEqual({ text: '🎨 Nowy kolor pancerza: Niebieski.', set: 'blue' })
+  expect(colorCommand(data, 'Różowy').set).toBe('pink')
+  expect(colorCommand(data, '1').set).toBe('green')
+  expect(colorCommand(data, 'tęczowy').text).toContain('Nie ma koloru')
+  expect(colorCommand({ ...data, color: 'blue' }, '0')).toEqual({ text: '🎨 Wrócił kolor skina.', set: null })
+  expect(colorCommand({ ...data, color: 'blue' }, 'blue').set).toBe(undefined)
+
+  const blue = clean({ limits: {}, skin: 'wizard', best: 0, test: true, color: 'blue' })
+  expect(blue.color).toBe('blue')
+  expect(clean({ limits: {}, skin: 'classic', best: 0, color: 'tecza' }).color).toBe(undefined)
+  expect(wornSkin(blue)).toMatchObject({ id: 'wizard', body: '#3b82f6' })
+  expect(wornSkin(clean({ limits: {}, skin: 'classic', best: 0 })).body).toBe('#22c55e')
+  expect(petSvg(paint(SKINS[0]!, 'red'), 'happy', 64)).toContain('#ef4444')
 })
 
 test('token counts read short in Polish', async () => {

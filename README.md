@@ -37,6 +37,7 @@ W aplikacji desktopowej (tam `/plugin` nie działa): **+** obok pola wiadomości
 | `/pet poglaszcz` | głaszcze kraba 🥰 (w panelu jest też przycisk) |
 | `/pet skin` | garderoba: lista skinów, który masz założony i ile dni serii brakuje do zablokowanych |
 | `/pet skin <numer albo nazwa>` | zakłada skin, np. `/pet skin 2` albo `/pet skin neon` (działa też w samym terminalu, bez aplikacji) |
+| `/pet kolor [numer albo nazwa]` | kolor pancerza kraba (bez nazwy: lista; `0` = kolor skina), np. `/pet kolor niebieski` |
 | `/pet-znajomi dolacz <adres-serwera>#<grupa> TwójNick` | dołącza do rankingu (linię z adresem i grupą dostaniesz od kogoś z grupy) |
 | `/pet-znajomi zaproszenie` | daje linię do wysłania kolejnej osobie |
 | `/pet-sync kod` | wysyła Twoją serię na serwer i daje kod dla drugiego komputera |
@@ -159,6 +160,11 @@ Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5
   | Mag (kapelusz z gwiazdkami i broda) | 14 dni |
 
   Skin zmienisz przyciskiem **Załóż** w panelu (aplikacja) albo komendą `/pet skin <numer albo nazwa>` (też w terminalu); samo `/pet skin` pokazuje listę.
+
+  🎨 **Kolor pancerza** wybierasz niezależnie od skina i od serii, wszystkie kolory są dostępne od razu:
+  zielony, czerwony, pomarańczowy, żółty, turkusowy, niebieski, fioletowy, różowy, brązowy, szary.
+  W panelu sekcja **Kolor pancerza**, w terminalu `/pet kolor <numer albo nazwa>` (np. `/pet kolor niebieski`);
+  `/pet kolor` pokazuje listę, `/pet kolor 0` wraca do koloru skina. Czapki i dodatki zostają w swoich kolorach.
 
   `/pet-test` włącza i wyłącza tryb testowy: wszystkie skiny odblokowane, seria i rekord bez zmian.
 
