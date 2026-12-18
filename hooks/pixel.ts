@@ -184,6 +184,37 @@ function hat(rect: Rect, skin: Skin, frame: number, activity: Activity): void {
     return
   }
 
+  if (skin.extra === 'santa') {
+    // Beard, red cap flopping right, white fur, and the pompom bobbing.
+    rect(3, 5.5, 6, 1, '#f8fafc')
+    rect(3.5, 6.5, 5, 1, '#f8fafc')
+    rect(4.5, 7.5, 3, 0.5, '#f8fafc')
+    rect(5, -1.5, 3, 0.5, '#dc2626')
+    rect(4, -1, 5.5, 1, '#dc2626')
+    rect(3.5, 0, 5, 1, '#dc2626')
+    rect(9, -0.5, 1.5, 1, '#b91c1c')
+    rect(3, 1, 6, 1, '#dc2626')
+    rect(2, 2, 8, 1, '#f8fafc')
+    rect(10, frame % 2 === 0 ? 0.5 : 1, 1.5, 1, '#f8fafc')
+    return
+  }
+
+  if (skin.extra === 'reindeer') {
+    // Antlers, the headband with its bell, and the red nose blinking.
+    for (const m of [1, -1]) {
+      const x = (v: number, w: number) => (m === 1 ? v : 12 - v - w)
+      rect(x(3, 0.5), -0.5, 0.5, 2.5, '#e7c9a0')
+      rect(x(1.5, 1.5), -1, 1.5, 0.5, '#e7c9a0')
+      rect(x(1.5, 0.5), -1.5, 0.5, 0.5, '#e7c9a0')
+      rect(x(3.5, 0.5), -1.5, 0.5, 1, '#e7c9a0')
+      rect(x(2, 1), 0.5, 1, 0.5, '#e7c9a0')
+    }
+    rect(3, 2, 6, 0.5, '#7f1d1d')
+    rect(5.5, 1.5, 1, 0.5, '#facc15')
+    rect(5.5, 5, 1, 0.5, frame % 2 === 0 ? '#ef4444' : '#f87171')
+    return
+  }
+
   // The painter's beret, on a crab with no hat of its own.
   if (activity === 'painting') {
     rect(3, 1.5, 6, 1, '#dc2626')

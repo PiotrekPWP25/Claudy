@@ -152,8 +152,10 @@ Seria działa tylko na subskrypcji Claude (Pro/Max), bo tylko tam widać limit 5
   |---|---|
   | Zielony | 0 dni |
   | Neon (poświata) | 3 dni |
+  | Mikołaj 🎅 (czapka z pomponem, krab dostaje brodę) | 4 dni |
   | Czapka śmigło (kręcące się śmigło) | 5 dni |
   | Dron SwarmHub (wirniki) | 7 dni |
+  | Renifer 🦌 (poroże z dzwoneczkiem, brązowy krab z czerwonym nosem) | 10 dni |
   | Mag (kapelusz z gwiazdkami i broda) | 14 dni |
 
   Skin zmienisz przyciskiem **Załóż** w panelu (aplikacja) albo komendą `/pet skin <numer albo nazwa>` (też w terminalu); samo `/pet skin` pokazuje listę.
