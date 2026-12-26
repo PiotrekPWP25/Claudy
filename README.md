@@ -42,8 +42,12 @@ W aplikacji desktopowej (tam `/plugin` nie działa): **+** obok pola wiadomości
 | `/pet-znajomi zaproszenie` | daje linię do wysłania kolejnej osobie |
 | `/pet-sync kod` | wysyła Twoją serię na serwer i daje kod dla drugiego komputera |
 | `/pet-sync dolacz <kod>` | na drugim komputerze: pobiera serię i od tej pory liczy ją wspólnie |
+| `/pet-agenci wlacz` | pokazuje też tokeny AntiGravity (`wylacz` wyłącza) |
+| `/pet-agy wlacz` | wspólny wygląd i seria z krabem w AntiGravity (`wylacz` rozłącza) |
 
 Do rankingu idą tylko nick, tokeny i seria, nic więcej.
+
+**Używasz AntiGravity (`agy`)?** Claudy działa tam samodzielnie, bez Claude Code: [Claudy w AntiGravity](#-claudy-w-antigravity-agy).
 
 **Aktualizacja:** `claude plugin update crab-pet`, potem `/reload-plugins` w sesji (albo nowa sesja).
 
@@ -223,6 +227,60 @@ Synchronizacja co 5 minut i po każdej turze (najwyżej raz na minutę). `/pet-s
 Zmieniasz sposób instalacji (np. z folderu na marketplace)? Najpierw `/pet-sync kod`: wtedy seria jest też na serwerze
 i w razie czego wróci przez `/pet-sync dolacz`.
 
+## 🛸 Claudy w AntiGravity (`agy`)
+
+Krab (albo popiersie Klaudii) stoi pod polem wpisywania w terminalu AntiGravity i ma tam własną serię, tokeny,
+osiągnięcia i ranking. **Claude Code nie jest potrzebny.**
+
+**Potrzebne:** `agy` i [Node](https://nodejs.org) 22.18+ (albo 23.6+; sprawdź: `node --version`).
+
+1. Zainstaluj plugin w zwykłym terminalu:
+   ```
+   agy plugin install https://github.com/PiotrekPWP25/Claudy
+   ```
+2. Uruchom `agy` i wpisz `/pet` (w menu: `/claudy:pet`). Odpowiedź `🦀 Krab zamieszkał w agy` znaczy, że gotowe.
+3. Uruchom `agy` od nowa. Krab stoi pod polem wpisywania.
+
+**Aktualizacja:** zamknij wszystkie okna `agy` i wpisz tę samą komendę co w kroku 1. **Odinstalowanie:** `/pet-agy wylacz` w `agy`, potem `agy plugin uninstall claudy`.
+Seria i ustawienia zostają w `~/.claudy`.
+
+| Komenda w `agy` | Co robi |
+|---|---|
+| `/pet` | seria, dzisiejszy cel, tokeny, osiągnięcia i ranking |
+| `/pet-okno`, `/pet-zamknij` | krab w okienku na pulpicie |
+| `/pet-skin`, `/pet-kolor` | lista, a z nazwą zmiana, np. `/pet-kolor niebieski` |
+| `/pet-klaudia`, `/pet-krab` | kto stoi pod polem wpisywania |
+| `/pet-poglaszcz` | głaszcze 🥰 |
+| `/pet-osiagniecia` | zdobyte i do zdobycia |
+| `/pet-znajomi`, `/pet-sync` | ranking i wspólna seria, te same słowa i kody co w Claude Code |
+| `/pet-agenci` | tokeny `agy` (i Claude Code, jeśli połączone) |
+| `/pet-test` | tryb testowy |
+| `/pet-agy wylacz` | chowa kraba spod pola wpisywania (`wlacz` przywraca) |
+
+Odpowiada hook, zanim ruszy model, więc komendy nie zużywają tokenów. Ikonę ⚠ przed odpowiedzią dodaje samo `agy`.
+
+- **Seria:** gdy konto ma limit 5h, dzień liczy się jak w Claude Code, od 80%. Gdy ma tylko limit tygodniowy, celem jest 80% dziennej porcji, czyli jednej siódmej tygodnia.
+- **Tokeny:** input + output bez odczytów z cache, liczone po każdej turze od instalacji pluginu.
+- Krab reaguje na stan `agy` (myśli, używa narzędzia, sprawdza, czeka na zgodę, błąd). Rusza się, gdy `agy` odświeża pasek, więc w spoczynku stoi. W terminalu węższym niż 68 kolumn jest sama linia tekstu.
+- Aplikacja i IDE AntiGravity nie mają miejsca na kraba pod polem wpisywania.
+
+**Razem z Claude Code** na tym samym komputerze: `/pet-agy wlacz` w Claude Code. Wygląd wybrany w jednym przechodzi do drugiego,
+a krab w `agy` widzi też serię z Claude Code. Żeby w rankingu był jeden wiersz, połącz je przez `/pet-sync`; inaczej to dwa osobne.
+
+**Ranking nie liczy tokenów `agy`:** nowa rozmowa zaczyna się tam od kilkunastu tysięcy tokenów, więc nie byłyby porównywalne z Claude'em.
+Z `agy` idą do niego tylko nick, seria i rekord, a tokeny wyłącznie z Claude Code połączonego przez `/pet-sync`.
+
+**Co jest czytane i wysyłane:** `agy` podaje pluginowi stan (także e-mail konta), ostatnią wiadomość i ścieżkę do logu rozmowy.
+Claudy zapisuje w `~/.claudy` tylko limity, liczbę tokenów na dzień, wygląd i ustawienia rankingu. E-maila ani treści rozmów nie zapisuje.
+Z siecią łączy się dopiero po `/pet-znajomi dolacz` albo `/pet-sync` i wysyła to samo co w Claude Code, ale bez tokenów `agy`.
+Do ustawień `agy` dopisuje tylko `statusLine`, a cudzego paska nie nadpisuje.
+
+### Tokeny AntiGravity w panelu Claude Code
+
+`/pet-agenci wlacz` w Claude Code dodaje do panelu linię z tokenami AntiGravity z tego komputera: dziś i 7 dni.
+Domyślnie wyłączone. To tylko podgląd: seria, osiągnięcia i ranking w Claude Code dalej liczą samego Claude'a.
+Claudy czyta w tym celu logi `~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl` i zachowuje z nich tylko liczbę tokenów na dzień.
+
 ## Struktura
 
 ```
@@ -233,6 +291,10 @@ hooks/pet.ts                 logika serii, nastroju, skórek, tokenów i rysunki
 hooks/pixel.ts               krab i Klaudia jako pixel-art dla terminala (Raster, półbloki ▀)
 hooks/klaudia.ts             Klaudia: rysunek SVG, miny (tsun/dere) i pozy rąk
 hooks/raster.ts              mały rasteryzer SVG → piksele (Klaudia w terminalu, z wygładzaniem)
+hooks/agents.ts              tokeny innych agentów: gdzie są logi i jak je czytać
+hooks/agy.ts                 Claudy dla agy: rysunek, teksty, komendy i liczenie limitów
+plugin.json, hooks.json      Claudy jako plugin agy (komendy w skills/, ukryte w Claude Code)
+agy/*.mjs                    skrypty dla agy (Node): pasek, /pet, tokeny po turze, sieć, okienko
 hooks/window.ts              okienko na pulpicie: strona, state.js, komendy otwarcia na Mac/Linux/Windows
 .claude-plugin/marketplace.json  repo jako marketplace: /plugin install crab-pet --marketplace PiotrekPWP25/Claudy
 docs/vtuber-research.md      research: anime VTuber zamiast kraba (modele, licencje, biblioteki)
@@ -240,6 +302,7 @@ tests/pet.test.tsx           testy moda
 types/index.d.ts             typy PetData, Activity, LimitWindow, Friends, Board
 server/server.mjs            kod serwera rankingu (Node 22+, SQLite, zero zależności)
 server/server.test.mjs       testy serwera (node --test)
+agy/agy.test.mjs             testy skryptów agy (node --test)
 server/public/index.html     strona z rankingiem pod adresem serwera (dziś, tydzień, historia, CSV)
 server/Dockerfile, docker-compose.yml
 ```

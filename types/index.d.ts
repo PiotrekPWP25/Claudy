@@ -53,6 +53,15 @@ export type Reaction = 'none' | 'oops' | 'party' | 'love'
 /** One day's tokens: `used` is input + output (what the leaderboard counts), `cache` the cache reads and writes. */
 export type TokenDay = { used: number; cache: number }
 
+/** Another coding agent whose logs Claudy can read (`/pet-agenci`). */
+export type AgentId = 'antigravity'
+
+/** The last model response counted in a conversation's log. */
+export type Mark = { step: number; day: string; used: number }
+
+/** The other agents' tokens (input + output) per day, on this computer alone, and how far each log was counted; `isOn` is the person's choice. */
+export type Agents = { isOn: boolean; days: Partial<Record<AgentId, Record<string, number>>>; logs: Record<string, Mark> }
+
 /** Membership in a friends' leaderboard (`/pet-znajomi dolacz`). */
 export type Friends = { url: string; group: string; nick: string; id: string; token?: string } | null
 
@@ -83,6 +92,7 @@ declare module 'claude-code' {
       remote: Remote
       sync: SyncConfig
       reaction: Reaction
+      agents: Agents
     }
   }
 }

@@ -1,7 +1,23 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionRateLimit } from 'claude-code'
 
-import type { Activity, Board, BoardView, Character, Friends, LimitWindow, PetData, Reaction, Remote, SyncConfig } from '../types'
+import type { Activity, AgentId, Agents, Board, BoardView, Character, Friends, LimitWindow, PetData, Reaction, Remote, SyncConfig } from '../types'
+import { AGY_INSTALL, agyFolder, agyPlugin, claudeFile, isSameLook, parseLooks, wearLook } from './agy.js'
+import {
+  AGENTS,
+  AGENT_MAX_AGE_MS,
+  NO_AGENTS,
+  agentRows,
+  agentText,
+  antigravityLog,
+  antigravityRoots,
+  antigravitySpends,
+  cleanAgents,
+  collect,
+  mergeAgent,
+  parseAgents,
+  type Spend,
+} from './agents.js'
 import {
   ACHIEVEMENTS,
   CHARACTERS,
@@ -62,6 +78,8 @@ import { WINDOWS_BROWSERS, fileUrl, launchers, stateJs, windowHtml, type Platfor
 // the leaderboard (`/pet-znajomi dolacz`: a nick, a random id and the numbers) and
 // the streak sync between your own computers (`/pet-sync`: the limit history,
 // tokens, record and achievements, under a personal random key).
+// The other agents' logs are read only after `/pet-agenci wlacz`, for their token
+// counts and dates alone; those stay on this computer.
 
 const PANE = 'crab-pet'
 // v2: the streak is counted from the 5-hour limit, not from finished turns.
@@ -75,6 +93,8 @@ const view = atom({ plugin: 'crab-pet', key: 'view' } as const, 'today' as Board
 const remote = atom({ plugin: 'crab-pet', key: 'remote' } as const, {} as Remote)
 const sync = atom({ plugin: 'crab-pet', key: 'sync' } as const, null as SyncConfig)
 const reaction = atom({ plugin: 'crab-pet', key: 'reaction' } as const, 'none' as Reaction)
+
+const agents = atom({ plugin: 'crab-pet', key: 'agents' } as const, NO_AGENTS)
 
 const MOOD_TEXT = {
   happy: `Najedzony, limit 5h wyciśnięty!`,
@@ -115,11 +135,38 @@ async function load($: EngineInterface): Promise<PetData> {
   return clean({ limits: {}, skin: old?.skin, best: old?.best })
 }
 
-async function save($: EngineInterface, data: PetData): Promise<void> {
-  await $.store.set(STORE_KEY, data)
-  await update($, pet, () => data)
-  refreshWindow($)
-  void award($).catch(() => undefined)
+type Change = { before: PetData; after: PetData }
+let petQueue: Promise<unknown> = Promise.resolve()
+
+/** Changes the stored pet, one change at a time, each from what the last one left: none is written over. */
+function change($: EngineInterface, edit: (own: PetData) => PetData): Promise<Change> {
+  const done = petQueue.then(async () => {
+    const before = await load($)
+    const after = edit(before)
+
+    if (after !== before) {
+      await $.store.set(STORE_KEY, after)
+      await update($, pet, () => after)
+    }
+
+    return { before, after }
+  })
+  petQueue = done.catch(() => undefined)
+
+  return done
+}
+
+/** A change with all that follows from it; nothing when `edit` gives back the same object. */
+async function save($: EngineInterface, edit: (own: PetData) => PetData): Promise<Change> {
+  const { before, after } = await change($, edit)
+
+  if (after !== before) {
+    refreshWindow($)
+    void inAgyQueue(() => writeCrab($, !isSameLook(before, after))).catch(() => undefined)
+    void award($).catch(() => undefined)
+  }
+
+  return { before, after }
 }
 
 /** This computer's data with your other computers' (the same as its own without `/pet-sync`). */
@@ -142,23 +189,19 @@ async function award($: EngineInterface): Promise<void> {
 
   try {
     const today = dayKey(await $.clock.now())
-    const own = await load($)
     const others = await read($, remote)
-    const merged = mergeDevices(own, others, today)
     const me = await read($, friends)
     const top = (await read($, board))?.today ?? []
     const isFirstToday = me !== null && top.length >= 2 && top[0]?.id === me.id && (top[0]?.tokens ?? 0) > 0
-    const fresh = newAchievements(merged, { today, isFirstToday, devices: 1 + Object.keys(others).length, pets: own.pets ?? 0 })
+    let fresh: ReturnType<typeof newAchievements> = []
+    const { after } = await change($, own => {
+      fresh = newAchievements(mergeDevices(own, others, today), { today, isFirstToday, devices: 1 + Object.keys(others).length, pets: own.pets ?? 0 })
+
+      return fresh.length > 0 ? { ...own, earned: { ...own.earned, ...Object.fromEntries(fresh.map(a => [a.id, today])) } } : own
+    })
+    const merged = mergeDevices(after, others, today)
 
     if (fresh.length > 0) {
-      const earned = { ...own.earned }
-
-      for (const a of fresh) {
-        earned[a.id] = today
-      }
-
-      await $.store.set(STORE_KEY, { ...own, earned })
-      await update($, pet, () => ({ ...own, earned }))
       $.ui.toast(
         fresh.length === 1
           ? `🏅 Nowe osiągnięcie: ${fresh[0]!.emoji} ${fresh[0]!.name}`
@@ -223,22 +266,21 @@ async function measure($: EngineInterface, limits: readonly SessionRateLimit[]):
   await update($, window5h, () => ({ percent: reading.percentUsed, resetsAt: reading.resetsAt }))
 
   const today = dayKey(await $.clock.now())
-  // Re-read the store: another session may have recorded meanwhile.
-  const before = await load($)
-  const recorded = recordWindow(recordLimit(before, today, reading.percentUsed), windowKey(reading.resetsAt), reading.percentUsed)
+  const others = await read($, remote)
+  const { before, after } = await save($, own => {
+    const recorded = recordWindow(recordLimit(own, today, reading.percentUsed), windowKey(reading.resetsAt), reading.percentUsed)
 
-  if (recorded === before) {
+    // The record counts the streak your other computers helped build, too.
+    return recorded === own ? own : { ...recorded, best: Math.max(recorded.best, mergeDevices(recorded, others, today).best) }
+  })
+
+  if (after === before) {
     return
   }
 
-  if (fives(recorded) > fives(before)) {
-    $.ui.toast(`⚡ Okno 5h wyciśnięte! Licznik okien: ${fives(mergeDevices(recorded, await read($, remote), today))}`)
+  if (fives(after) > fives(before)) {
+    $.ui.toast(`⚡ Okno 5h wyciśnięte! Licznik okien: ${fives(mergeDevices(after, others, today))}`)
   }
-
-  // The record counts the streak your other computers helped build, too.
-  const others = await read($, remote)
-  const after = { ...recorded, best: Math.max(recorded.best, mergeDevices(recorded, others, today).best) }
-  await save($, after)
 
   if ((before.limits[today] ?? 0) < LIMIT_GOAL && (after.limits[today] ?? 0) >= LIMIT_GOAL) {
     $.ui.toast(`🔥 Limit 5h wyciśnięty! Seria: ${streak(mergeDevices(after, others, today), today)}`)
@@ -251,6 +293,236 @@ async function measure($: EngineInterface, limits: readonly SessionRateLimit[]):
   }
 
   pushSoon($)
+}
+
+// ---- the other agents' tokens (`/pet-agenci`), parsed by hooks/agents.ts ----
+
+const AGENTS_KEY = 'agents-v1'
+const SCAN_EVERY_MS = 60_000
+const READ_MAX = 4 * 1024 * 1024
+let lastScan = 0
+let scanning: Promise<void> | undefined
+// What this session has read: each response once, and how far into each log.
+const spends: Record<AgentId, Map<string, Spend>> = { antigravity: new Map() }
+const readTo = new Map<string, number>()
+
+/** The folders in `path`; none when it is not there. */
+async function foldersIn($: EngineInterface, path: string): Promise<string[]> {
+  const entries = await $.fs.list(path).catch(() => [])
+
+  return entries.filter(e => e.kind === 'dir').map(e => `${path}/${e.name}`)
+}
+
+/** A file's figures when it is there and new enough to matter. */
+async function recentFile($: EngineInterface, path: string): Promise<{ size: number; mtimeMs: number } | undefined> {
+  const stat = await $.fs.stat(path).catch(() => undefined)
+
+  return stat?.kind === 'file' && (await $.clock.now()) - stat.mtimeMs < AGENT_MAX_AGE_MS ? stat : undefined
+}
+
+/** Reads what a log gained since the last time, whole lines only. */
+async function readLog($: EngineInterface, path: string, size: number): Promise<void> {
+  let at = readTo.get(path) ?? 0
+
+  if (size < at) {
+    at = 0
+  }
+
+  while (at < size) {
+    const { base64 } = await $.fs.read(path, { as: 'bytes', offset: at, length: Math.min(READ_MAX, size - at) })
+    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
+    const end = bytes.lastIndexOf(10) + 1
+
+    if (end === 0) {
+      // The last line is still being written, unless one line alone fills the whole read: then skip past it.
+      if (bytes.length < READ_MAX) {
+        break
+      }
+
+      at += bytes.length
+      continue
+    }
+
+    collect(spends.antigravity, antigravitySpends(path, new TextDecoder().decode(bytes.subarray(0, end))))
+    at += end
+  }
+
+  readTo.set(path, at)
+}
+
+async function readAntigravity($: EngineInterface, home: string): Promise<void> {
+  for (const root of antigravityRoots(home)) {
+    for (const conversation of await foldersIn($, root)) {
+      const path = antigravityLog(conversation)
+      const file = await recentFile($, path)
+
+      if (file !== undefined && file.size !== readTo.get(path)) {
+        // One unreadable log does not stop the others; it is tried again the next time.
+        await readLog($, path, file.size).catch(() => undefined)
+      }
+    }
+  }
+}
+
+/** What the store holds; when another session turned the reading off, this one stops showing and reading, too. */
+async function storedAgents($: EngineInterface): Promise<Agents> {
+  const stored = cleanAgents(await $.store.get(AGENTS_KEY))
+
+  if (!stored.isOn) {
+    await update($, agents, () => stored)
+  }
+
+  return stored
+}
+
+async function readAgents($: EngineInterface): Promise<void> {
+  const home = await homeOf($)
+
+  if (home === undefined || !(await storedAgents($)).isOn) {
+    return
+  }
+
+  await readAntigravity($, home).catch(() => undefined)
+  const today = dayKey(await $.clock.now())
+  // Read the store last: another session may have written, or turned this off, meanwhile.
+  const before = await storedAgents($)
+
+  if (!before.isOn) {
+    return
+  }
+
+  const after = AGENTS.reduce((data, { id }) => mergeAgent(data, id, spends[id].values(), today), before)
+
+  if (after !== before) {
+    await $.store.set(AGENTS_KEY, after)
+  }
+
+  await update($, agents, () => after)
+}
+
+/** Reads the logs now; a caller that comes meanwhile waits for the same reading. */
+function scanAgents($: EngineInterface): Promise<void> {
+  scanning ??= readAgents($).finally(() => {
+    scanning = undefined
+  })
+
+  return scanning
+}
+
+/** Reads the logs when it is on and the last reading is over a minute old; never waits or fails. */
+function scanAgentsSoon($: EngineInterface): void {
+  void (async () => {
+    const now = await $.clock.now()
+
+    if ((await read($, agents)).isOn && now - lastScan >= SCAN_EVERY_MS) {
+      lastScan = now
+      await scanAgents($)
+    }
+  })().catch(() => undefined)
+}
+
+async function agentsCommand($: EngineInterface, args: string): Promise<string> {
+  const ask = parseAgents(args)
+
+  if (ask.kind === 'error') {
+    return ask.text
+  }
+
+  if (ask.kind !== 'show') {
+    const chosen = { ...cleanAgents(await $.store.get(AGENTS_KEY)), isOn: ask.kind === 'on' }
+    await $.store.set(AGENTS_KEY, chosen)
+    await update($, agents, () => chosen)
+  }
+
+  if (!(await read($, agents)).isOn) {
+    return ask.kind === 'off'
+      ? 'Tokeny innych agentów wyłączone. /pet-agenci wlacz włączy je ponownie.'
+      : `Claudy może pokazywać też tokeny z: ${AGENTS.map(a => a.name).join(', ')}. Czyta wtedy ich logi na tym komputerze i niczego nie wysyła. Włącz: /pet-agenci wlacz`
+  }
+
+  await scanAgents($)
+  const rows = agentRows(await read($, agents), dayKey(await $.clock.now()))
+
+  return [
+    ...(rows.length > 0 ? rows.map(agentText) : [`Nie znalazłem tokenów z ostatnich 30 dni (${AGENTS.map(a => a.name).join(', ')}).`]),
+    'Do serii i rankingu liczy się tylko Claude. Wyłącz: /pet-agenci wylacz',
+  ].join('\n')
+}
+
+// ---- one crab with agy (`/pet-agy`): the plugin there works by itself, this only shares looks and the streak ----
+
+const AGY_KEY = 'agy-v1'
+let agyQueue: Promise<unknown> = Promise.resolve()
+
+/** One change of the shared file at a time: a write still running must not bring back what `wylacz` empties. */
+function inAgyQueue<T>(work: () => Promise<T>): Promise<T> {
+  const done = agyQueue.then(work)
+  agyQueue = done.catch(() => undefined)
+
+  return done
+}
+
+async function homeOf($: EngineInterface): Promise<string | undefined> {
+  return (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || undefined
+}
+
+const claudePath = (home: string): string => `${agyFolder(home)}/claude.json`
+
+/** Tells agy's crab this one's looks, limits and tokens; takes over looks picked in agy later than here. */
+async function writeCrab($: EngineInterface, isNewLook: boolean): Promise<void> {
+  const home = (await $.store.get(AGY_KEY)) === true ? await homeOf($) : undefined
+
+  if (home === undefined) {
+    return
+  }
+
+  const now = await $.clock.now()
+  const there = parseLooks(await $.fs.read(`${agyFolder(home)}/pet.json`).catch(() => ''))
+  let lookAt = isNewLook ? now : parseLooks(await $.fs.read(claudePath(home)).catch(() => '')).lookAt
+
+  if (there.lookAt > lookAt) {
+    lookAt = there.lookAt
+    await change($, own => wearLook(own, there.data))
+    refreshWindow($)
+  }
+
+  const { limits, best } = await shown($, dayKey(now))
+  await $.fs.write(claudePath(home), claudeFile({ ...(await load($)), limits, best }, lookAt))
+}
+
+async function agyCommandRun($: EngineInterface, args: string): Promise<string> {
+  const ask = parseAgents(args).kind
+  const home = await homeOf($)
+
+  if (home === undefined) {
+    return 'Nie znam Twojego folderu domowego (HOME), więc nie znajdę plików agy.'
+  }
+
+  const isInstalled = await $.fs.exists(`${agyPlugin(home)}/plugin.json`)
+  const install = `Claudy do agy instaluje się osobno, w terminalu:\n${AGY_INSTALL}\nPotem wpisz /pet w agy.`
+
+  if (ask === 'on') {
+    await $.store.set(AGY_KEY, true)
+    await inAgyQueue(() => writeCrab($, true))
+
+    return `🦀 Krab w agy ma teraz ten sam wygląd i widzi serię z Claude Code.${isInstalled ? '' : `\n${install}`}`
+  }
+
+  if (ask === 'off') {
+    await $.store.set(AGY_KEY, false)
+    // Emptied, which agy takes for no file: older engines have no $.fs.remove.
+    await inAgyQueue(async () => {
+      if (await $.fs.exists(claudePath(home))) {
+        await $.fs.write(claudePath(home), '')
+      }
+    })
+
+    return 'Krab w agy żyje znów osobno.'
+  }
+
+  return (await $.store.get(AGY_KEY)) === true
+    ? 'Krab w agy i ten tutaj są połączone. Rozłącz: /pet-agy wylacz'
+    : `Wspólny wygląd i seria z krabem w agy: /pet-agy wlacz${isInstalled ? '' : `\n${install}`}`
 }
 
 // ---- the friends' leaderboard ----
@@ -520,12 +792,13 @@ async function pullSync($: EngineInterface): Promise<number> {
 
     // Skins unlocked by the shared record stay on after clean(), which reads this computer's record.
     const today = dayKey(lastSyncPull)
-    const own = await load($)
-    const best = mergeDevices(own, others, today).best
+    const { before, after } = await save($, own => {
+      const best = mergeDevices(own, others, today).best
 
-    if (best > own.best) {
-      await save($, { ...own, best })
-    } else {
+      return best > own.best ? { ...own, best } : own
+    })
+
+    if (after === before) {
       refreshWindow($)
       void award($).catch(() => undefined)
     }
@@ -616,9 +889,8 @@ async function syncCommand($: EngineInterface, args: string): Promise<string> {
 
       lastSyncPull = await $.clock.now()
       const today = dayKey(lastSyncPull)
-      const own = await load($)
-      const merged = mergeDevices(own, others, today)
-      await save($, { ...own, best: Math.max(own.best, merged.best) })
+      const { after } = await save($, own => ({ ...own, best: Math.max(own.best, mergeDevices(own, others, today).best) }))
+      const merged = mergeDevices(after, others, today)
       lastPush = 0
       pushSoon($)
       await openPane($)
@@ -657,9 +929,8 @@ function react($: EngineInterface, value: Reaction): void {
 
 /** One pet: counted on this computer, with hearts. */
 async function petCrab($: EngineInterface): Promise<void> {
-  const own = await load($)
   react($, 'love')
-  await save($, { ...own, pets: (own.pets ?? 0) + 1 })
+  await save($, own => ({ ...own, pets: (own.pets ?? 0) + 1 }))
 }
 
 // A failed write only costs the animation; it never holds up a tool or a turn.
@@ -950,12 +1221,17 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     sessionCwd = e.cwd
     await update($, pet, () => EMPTY)
-    await save($, await load($))
+    await save($, own => ({ ...own }))
     await setActivity($, 'idle')
     await $.command.register({ name: 'pet', description: 'Otwórz panel Claudy (/pet okno · /pet zamknij · /pet skin [nazwa] · /pet kolor [nazwa] · /pet postac krab|klaudia)' })
     await $.command.register({ name: 'pet-test', description: 'Claudy: włącz/wyłącz tryb testowy (wszystkie skiny odblokowane)' })
     await $.command.register({ name: 'pet-znajomi', description: 'Claudy: ranking znajomych (dolacz <url>#<grupa> <nick> · zaproszenie · odswiez · wyjdz)' })
     await $.command.register({ name: 'pet-sync', description: 'Claudy: ta sama seria na kilku komputerach (kod · dolacz <kod> · wyjdz)' })
+    await $.command.register({ name: 'pet-agenci', description: 'Claudy: tokeny AntiGravity (wlacz · wylacz)' })
+    await $.command.register({ name: 'pet-agy', description: 'Claudy: wspólny wygląd i seria z krabem w agy (wlacz · wylacz)' })
+    const savedAgents = cleanAgents(await $.store.get(AGENTS_KEY))
+    await update($, agents, () => savedAgents)
+    scanAgentsSoon($)
     const me = await loadFriends($)
     await update($, friends, () => me)
     const config = await loadSync($)
@@ -983,7 +1259,7 @@ export const register: Register = on => {
       const answer = skinCommand(await load($), rest.join(' '))
       if (answer.wear !== undefined) {
         const wear = answer.wear
-        await save($, { ...(await load($)), skin: wear })
+        await save($, own => ({ ...own, skin: wear }))
       }
       return { text: answer.text }
     }
@@ -991,8 +1267,8 @@ export const register: Register = on => {
     if (first === 'kolor' || first === 'kolory' || first === 'color' || first === 'colour') {
       const answer = colorCommand(await load($), rest.join(' '))
       if (answer.set !== undefined) {
-        const { color: _old, ...fresh } = await load($)
-        await save($, answer.set === null ? fresh : { ...fresh, color: answer.set })
+        const { set } = answer
+        await save($, ({ color: _old, ...own }) => (set === null ? own : { ...own, color: set }))
       }
       return { text: answer.text }
     }
@@ -1021,7 +1297,7 @@ export const register: Register = on => {
         return { text: `Postać: /pet postac krab · /pet postac klaudia (teraz: ${textsOf(characterOf(await load($))).name})` }
       }
 
-      await save($, { ...(await load($)), character: who })
+      await save($, own => ({ ...own, character: who }))
       await openPane($)
       return { text: who === 'klaudia' ? '🎀 Klaudia: „Hmph. N-nie żebym się cieszyła, że to ja…”' : '🦀 Krab wraca do panelu.' }
     }
@@ -1032,10 +1308,9 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'pet-test' }, async $ => {
-    const before = await load($)
-    const isOn = before.test !== true
     // clean() puts a test-only skin back to Zielony when test mode goes off.
-    await save($, clean({ ...before, test: isOn }))
+    const { after } = await save($, own => clean({ ...own, test: own.test !== true }))
+    const isOn = after.test === true
     await openPane($)
 
     return {
@@ -1046,6 +1321,10 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'pet-znajomi' }, async ($, e) => ({ text: await friendsCommand($, e.args) }))
+
+  on('command.run', { command: 'pet-agenci' }, async ($, e) => ({ text: await agentsCommand($, e.args) }))
+
+  on('command.run', { command: 'pet-agy' }, async ($, e) => ({ text: await agyCommandRun($, e.args) }))
 
   on('command.run', { command: 'pet-sync' }, async ($, e) => ({ text: await syncCommand($, e.args) }))
 
@@ -1117,6 +1396,7 @@ export const register: Register = on => {
 
     if (e.agentId === undefined) {
       settle($, 'idle')
+      scanAgentsSoon($)
     }
 
     // Every turn's tokens, the main thread's and each subagent's (each reports its own).
@@ -1125,11 +1405,9 @@ export const register: Register = on => {
     if (usage !== undefined) {
       void (async () => {
         const today = dayKey(await $.clock.now())
-        const before = await load($)
-        const after = addTokens(before, today, usage)
+        const { before, after } = await save($, own => addTokens(own, today, usage))
 
         if (after !== before) {
-          await save($, after)
           pushSoon($)
         }
       })().catch(() => undefined)
@@ -1152,6 +1430,8 @@ export const register: Register = on => {
     const react = await read($, reaction)
     const now = await $.clock.now()
     const today = dayKey(now)
+    const agentData = await read($, agents)
+    const agentList = agentData.isOn ? agentRows(agentData, today) : []
     // Everything below reads your computers together (just this one without /pet-sync).
     const data = mergeDevices(await read($, pet), others, today)
     const info = streakInfo(data, today)
@@ -1164,6 +1444,10 @@ export const register: Register = on => {
 
     if (me !== null) {
       pullIfStale($, ranks, now)
+    }
+
+    if (agentData.isOn) {
+      scanAgentsSoon($)
     }
 
     if (config !== null) {
@@ -1185,13 +1469,13 @@ export const register: Register = on => {
     const nowText = live === null ? 'brak odczytu (limit widać tylko na subskrypcji)' : `${Math.round(live.percent)}%${resetTime(live.resetsAt)}`
 
     const wear = (id: string) => () => {
-      void load($).then(fresh => save($, { ...fresh, skin: id }))
+      void save($, own => ({ ...own, skin: id }))
     }
     const choose = (id: Character) => () => {
-      void load($).then(fresh => save($, { ...fresh, character: id }))
+      void save($, own => ({ ...own, character: id }))
     }
     const recolor = (id: string | null) => () => {
-      void load($).then(({ color: _old, ...fresh }) => save($, id === null ? fresh : { ...fresh, color: id }))
+      void save($, ({ color: _old, ...own }) => (id === null ? own : { ...own, color: id }))
     }
 
     // The terminal draws no SVG: the crab as animated pixel art, and the figures as text.
@@ -1204,7 +1488,7 @@ export const register: Register = on => {
       const limitLine = `Limit 5h teraz: ${nowText}. Dziś max ${todayMax}/${LIMIT_GOAL}%. ${texts.mood[feeling]}`
       // The lines of text under the picture (a long one wraps), and one row spare.
       const textRows =
-        7 + (paneColumns !== undefined ? Math.ceil(limitLine.length / paneColumns) - 1 : 1) + (me !== null ? 1 + Math.min(5, ranks?.today.length ?? 0) : 0)
+        7 + (paneColumns !== undefined ? Math.ceil(limitLine.length / paneColumns) - 1 : 1) + (me !== null ? 1 + Math.min(5, ranks?.today.length ?? 0) : 0) + agentList.length
       paneRows = typeof bodyRows === 'number' && bodyRows > textRows + 10 ? bodyRows - textRows : undefined
       const picture = petRaster(skin, feeling, doing, frame, react, who, paneColumns, paneRows)
       animate($)
@@ -1216,6 +1500,7 @@ export const register: Register = on => {
           <Text>🔥 Seria dzienna: {days} dni (rekord {data.best}) · ❄️ {info.freezes}/{FREEZE_MAX} · ⚡ Okna 5h: {fiveCount}</Text>
           <Text dimColor>{limitLine}</Text>
           <Text dimColor>🪙 {tokensText}</Text>
+          {agentList.map(a => <Text key={`agent-${a.id}`} dimColor>{agentText(a)}</Text>)}
           {me !== null && <Text bold>🏆 Ranking „{me.group}” (dziś)</Text>}
           {me !== null && (ranks?.today ?? []).slice(0, 5).map((r, i) => <Text key={r.id}>{rowText(r, i)}</Text>)}
           <Text dimColor>🏅 Osiągnięcia: {earnedCount}/{ACHIEVEMENTS.length}{config !== null ? ` · 💻 ${computers} komputery` : ''}</Text>
@@ -1269,6 +1554,14 @@ export const register: Register = on => {
           <Text>🪙 {tokensText}</Text>
           <Text dimColor>input + output; cache dziś osobno: {formatTokens(cacheToday)}</Text>
         </Box>
+
+        {agentList.length > 0 && (
+          <Box flexDirection="column" gap={0}>
+            <Text bold>Inni agenci</Text>
+            {agentList.map(a => <Text key={`agent-${a.id}`}>{agentText(a)}</Text>)}
+            <Text dimColor>Tylko podgląd: do serii i rankingu liczy się Claude.</Text>
+          </Box>
+        )}
 
         <Box flexDirection="column" gap={1}>
           <Text bold>🏆 Znajomi{me !== null ? ` · grupa „${me.group}”` : ''}</Text>

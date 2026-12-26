@@ -1,0 +1,18 @@
+{
+  "claudy": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node agy/pet.mjs",
+        "timeout": 20
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node agy/stop.mjs",
+        "timeout": 10
+      }
+    ]
+  }
+}

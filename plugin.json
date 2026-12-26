@@ -1,0 +1,10 @@
+{
+  "name": "claudy",
+  "version": "0.3.0",
+  "description": "Claudy: krab pod polem wpisywania agy, z serią, tokenami i rankingiem znajomych",
+  "author": {
+    "name": "PiotrekPWP25"
+  },
+  "repository": "https://github.com/PiotrekPWP25/Claudy",
+  "license": "MIT"
+}
