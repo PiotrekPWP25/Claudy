@@ -318,3 +318,6 @@ Nie instaluj wtedy równocześnie wersji z marketplace'u, bo krab załaduje się
 .\sync.ps1 -Install                        # repo -> ~/.claude/mods/crab-pet
 ```
 
+## Licencja
+
+[MIT](LICENSE): możesz używać, zmieniać i rozpowszechniać, zostaw tylko informację o licencji i autorach.

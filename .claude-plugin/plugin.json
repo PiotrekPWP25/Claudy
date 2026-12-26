@@ -3,5 +3,6 @@
   "version": "0.3.0",
   "description": "Claudy: a pet crab beside the chat that grows with your daily streak, keeps it across your computers and races your friends on tokens",
   "author": { "name": "PiotrekPWP25" },
+  "license": "MIT",
   "types": "./types/index.d.ts"
 }
