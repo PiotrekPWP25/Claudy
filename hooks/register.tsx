@@ -43,6 +43,10 @@ import {
   recordWindow,
   shiftDay,
   skinCommand,
+  COLORS,
+  colorCommand,
+  paint,
+  wornSkin,
   windowKey,
   streak,
   streakInfo,
@@ -182,7 +186,7 @@ async function windowState($: EngineInterface): Promise<WindowState> {
   const ranks = await read($, board)
   const me = await read($, friends)
   const feeling = mood(data, today)
-  const skin = SKINS.find(s => s.id === data.skin) ?? SKINS[0]!
+  const skin = wornSkin(data)
   const who = characterOf(data)
   const texts = textsOf(who)
   const days = streak(data, today)
@@ -907,7 +911,7 @@ function animate($: EngineInterface): void {
     void (async () => {
       const today = dayKey(await $.clock.now())
       const data = await shown($, today)
-      const skin = SKINS.find(s => s.id === data.skin) ?? SKINS[0]!
+      const skin = wornSkin(data)
       const picture = petRaster(skin, mood(data, today), await read($, activity), frame, await read($, reaction), characterOf(data), paneColumns, paneRows)
       const result = await $.ui.blit({ requestId: PANE, key: rasterKey(picture), cells: picture.cells })
 
@@ -948,7 +952,7 @@ export const register: Register = on => {
     await update($, pet, () => EMPTY)
     await save($, await load($))
     await setActivity($, 'idle')
-    await $.command.register({ name: 'pet', description: 'Otwórz panel Claudy (/pet okno · /pet zamknij · /pet skin [nazwa] · /pet postac krab|klaudia)' })
+    await $.command.register({ name: 'pet', description: 'Otwórz panel Claudy (/pet okno · /pet zamknij · /pet skin [nazwa] · /pet kolor [nazwa] · /pet postac krab|klaudia)' })
     await $.command.register({ name: 'pet-test', description: 'Claudy: włącz/wyłącz tryb testowy (wszystkie skiny odblokowane)' })
     await $.command.register({ name: 'pet-znajomi', description: 'Claudy: ranking znajomych (dolacz <url>#<grupa> <nick> · zaproszenie · odswiez · wyjdz)' })
     await $.command.register({ name: 'pet-sync', description: 'Claudy: ta sama seria na kilku komputerach (kod · dolacz <kod> · wyjdz)' })
@@ -980,6 +984,15 @@ export const register: Register = on => {
       if (answer.wear !== undefined) {
         const wear = answer.wear
         await save($, { ...(await load($)), skin: wear })
+      }
+      return { text: answer.text }
+    }
+
+    if (first === 'kolor' || first === 'kolory' || first === 'color' || first === 'colour') {
+      const answer = colorCommand(await load($), rest.join(' '))
+      if (answer.set !== undefined) {
+        const { color: _old, ...fresh } = await load($)
+        await save($, answer.set === null ? fresh : { ...fresh, color: answer.set })
       }
       return { text: answer.text }
     }
@@ -1166,7 +1179,7 @@ export const register: Register = on => {
       `${i + 1}. ${r.nick} — ${formatTokens(r.tokens)} tok. · 🔥 ${r.streak} ${r.streak === 1 ? 'dzień' : 'dni'}${r.fives !== undefined ? ` · ⚡ ${r.fives}` : ''}`
     const fiveCount = fives(data)
     const feeling = mood(data, today)
-    const skin = SKINS.find(s => s.id === data.skin) ?? SKINS[0]!
+    const skin = wornSkin(data)
     const upcoming = nextSkin(data)
     const todayMax = Math.round(data.limits[today] ?? 0)
     const nowText = live === null ? 'brak odczytu (limit widać tylko na subskrypcji)' : `${Math.round(live.percent)}%${resetTime(live.resetsAt)}`
@@ -1176,6 +1189,9 @@ export const register: Register = on => {
     }
     const choose = (id: Character) => () => {
       void load($).then(fresh => save($, { ...fresh, character: id }))
+    }
+    const recolor = (id: string | null) => () => {
+      void load($).then(({ color: _old, ...fresh }) => save($, id === null ? fresh : { ...fresh, color: id }))
     }
 
     // The terminal draws no SVG: the crab as animated pixel art, and the figures as text.
@@ -1329,7 +1345,7 @@ export const register: Register = on => {
 
               return (
                 <Box key={s.id} flexDirection="column" alignItems="center" gap={1}>
-                  <Svg source={petSvg(s, 'happy', 64, !isOpen, undefined, 'none', who)} alt={isOpen ? s.name : `${s.name} (zablokowany)`} width={64} isInteractive={isOpen} />
+                  <Svg source={petSvg(paint(s, data.color), 'happy', 64, !isOpen, undefined, 'none', who)} alt={isOpen ? s.name : `${s.name} (zablokowany)`} width={64} isInteractive={isOpen} />
                   <Text>{s.name}</Text>
                   {!isOpen ? (
                     <Text dimColor>🔒 {s.unlockAt} dni serii</Text>
@@ -1337,6 +1353,30 @@ export const register: Register = on => {
                     <Text color="success">Założony</Text>
                   ) : (
                     <Button key={`wear-${s.id}`} variant="secondary" onPress={wear(s.id)}>Załóż</Button>
+                  )}
+                </Box>
+              )
+            })}
+          </Box>
+        </Box>
+
+        <Box flexDirection="column" gap={1}>
+          <Text bold>Kolor pancerza</Text>
+          {who === 'klaudia' && <Text dimColor>Kolor zmienia kraba; Klaudia zostaje w swoich kolorach.</Text>}
+          <Box flexDirection="row" gap={2} flexWrap="wrap">
+            {[null, ...COLORS].map(c => {
+              const id = c === null ? null : c.id
+              const name = c === null ? 'Kolor skina' : c.name
+              const isOn = (data.color ?? null) === id
+              const base = SKINS.find(s => s.id === data.skin) ?? SKINS[0]!
+
+              return (
+                <Box key={`color-${id ?? 'own'}`} flexDirection="column" alignItems="center" gap={1}>
+                  <Svg source={petSvg(paint(base, id ?? undefined), 'happy', 48)} alt={name} width={48} />
+                  {isOn ? (
+                    <Text color="success">{name}</Text>
+                  ) : (
+                    <Button key={`recolor-${id ?? 'own'}`} variant="secondary" onPress={recolor(id)}>{name}</Button>
                   )}
                 </Box>
               )
