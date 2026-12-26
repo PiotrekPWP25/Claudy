@@ -365,7 +365,7 @@ export function cleanFives(raw: { maxed?: unknown; fivesOld?: unknown; foldedUnt
   const keys = Array.isArray(raw.maxed) ? raw.maxed.filter((k): k is string => typeof k === 'string' && WINDOW.test(k)) : []
   const old = count(raw.fivesOld)
   const until = typeof raw.foldedUntil === 'string' && WINDOW.test(raw.foldedUntil) ? raw.foldedUntil : undefined
-  const base: Pick<PetData, 'fivesOld' | 'foldedUntil'> = {
+  const base: Pick<PetData, 'maxed' | 'fivesOld' | 'foldedUntil'> = {
     ...(old > 0 ? { fivesOld: old } : {}),
     ...(until !== undefined ? { foldedUntil: until } : {}),
   }
